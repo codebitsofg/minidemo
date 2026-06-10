@@ -48,6 +48,9 @@ export default function ModelViewer({ className = '' }: ModelViewerProps) {
     sceneInstance.setWireframe(isWireframe);
     sceneInstance.setLightingMood(selectedColor);
     sceneInstance.setDrawLinesDuration(speed * 1000);
+    sceneInstance.onGizmoClickCallback = () => {
+      setIsOfferActive(false);
+    };
 
     return () => {
       if (sceneInstanceRef.current) {
@@ -118,6 +121,13 @@ export default function ModelViewer({ className = '' }: ModelViewerProps) {
         <p className="text-[11px] font-black uppercase tracking-widest text-white leading-tight">
           Our Solution<br />At a Glance
         </p>
+      </div>
+
+      {/* ── Viewcube Label (The WebGL 3D cube is rendered directly below this) ── */}
+      <div className="absolute top-[102px] left-8 z-20 pointer-events-none select-none">
+        <span className="text-[9px] font-black uppercase tracking-[0.18em]" style={{ color: SLATE }}>
+          Viewcube
+        </span>
       </div>
 
       {/* ── Offer slide-in panel (right side) ── */}

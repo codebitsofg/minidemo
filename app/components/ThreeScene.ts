@@ -42,6 +42,22 @@ export class ThreeScene {
   private defaultCameraPosition = new THREE.Vector3();
   private tweenGroup = new TWEEN.Group();
 
+  // Viewport cube / gizmo properties
+  private gizmoScene!: THREE.Scene;
+  private gizmoCamera!: THREE.OrthographicCamera;
+  private gizmoGroup!: THREE.Group;
+  private gizmoCube!: THREE.Mesh;
+  private highlightMesh!: THREE.Mesh;
+  private raycaster!: THREE.Raycaster;
+  private gizmoZones: {
+    name: string;
+    localPos: THREE.Vector3;
+    size: THREE.Vector3;
+    targetRot: THREE.Vector3;
+  }[] = [];
+  private hoveredZone: any = null;
+  public onGizmoClickCallback: (() => void) | null = null;
+
   // Mouse drag rotation
   private isDragging: boolean = false;
   private dragEnabled: boolean = true;
@@ -89,6 +105,7 @@ export class ThreeScene {
       alpha: true,
       powerPreference: 'high-performance',
     });
+    this.renderer.autoClear = false; // Disable autoClear for viewport/scissor rendering
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.setSize(this.container.clientWidth, this.container.clientHeight);
     this.renderer.shadowMap.enabled = true;
@@ -124,6 +141,8 @@ export class ThreeScene {
     this.rimLight.position.set(-5, -3, -5);
     this.scene.add(this.rimLight);
 
+    // Initialize the WebGL 3D orientation viewport cube
+    this.initGizmo();
   }
 
   private loadModel(
@@ -310,6 +329,19 @@ export class ThreeScene {
 
   private setupMouseEvents() {
     const onPointerDown = (e: PointerEvent) => {
+      const rect = this.canvas.getBoundingClientRect();
+      const mx = e.clientX - rect.left;
+      const my = e.clientY - rect.top;
+
+      // Intercept clicks on the 3D viewport cube
+      const gizmoSize = 140;
+      const gizmoLeft = 32;
+      const gizmoTop = 120;
+      if (mx >= gizmoLeft && mx <= gizmoLeft + gizmoSize && my >= gizmoTop && my <= gizmoTop + gizmoSize) {
+        this.handleGizmoClick(mx, my);
+        return;
+      }
+
       if (!this.dragEnabled) return;
       this.isDragging = true;
       this.prevMouse.x = e.clientX;
@@ -320,6 +352,13 @@ export class ThreeScene {
     };
 
     const onPointerMove = (e: PointerEvent) => {
+      const rect = this.canvas.getBoundingClientRect();
+      const mx = e.clientX - rect.left;
+      const my = e.clientY - rect.top;
+
+      // Check hover states on the 3D viewport cube
+      this.handleGizmoHover(mx, my);
+
       if (!this.isDragging || !this.pivot || !this.dragEnabled) return;
       const dx = e.clientX - this.prevMouse.x;
       const dy = e.clientY - this.prevMouse.y;
@@ -366,6 +405,13 @@ export class ThreeScene {
         this.rotVelocity.x *= this.INERTIA;
         this.rotVelocity.y *= this.INERTIA;
       }
+    }
+
+    // Sync 3D orientation viewport cube rotation
+    if (this.gizmoGroup && this.pivot) {
+      this.gizmoGroup.rotation.x = this.pivot.rotation.x;
+      this.gizmoGroup.rotation.y = this.pivot.rotation.y - 90 * (Math.PI / 180);
+      this.gizmoGroup.rotation.z = this.pivot.rotation.z - 10 * (Math.PI / 180);
     }
 
     if (this.isScanning) {
@@ -433,7 +479,24 @@ export class ThreeScene {
       }
     }
 
+    // Double viewport scissor rendering
+    const w = this.container.clientWidth;
+    const h = this.container.clientHeight;
+
+    this.renderer.setViewport(0, 0, w, h);
+    this.renderer.setScissor(0, 0, w, h);
+    this.renderer.setScissorTest(false);
+    this.renderer.clear();
     this.renderer.render(this.scene, this.camera);
+
+    if (this.gizmoScene && this.gizmoCamera) {
+      const gizmoSize = 140;
+      this.renderer.setViewport(32, h - 120 - gizmoSize, gizmoSize, gizmoSize);
+      this.renderer.setScissor(32, h - 120 - gizmoSize, gizmoSize, gizmoSize);
+      this.renderer.setScissorTest(true);
+      this.renderer.clearDepth();
+      this.renderer.render(this.gizmoScene, this.gizmoCamera);
+    }
   };
 
   // Public handlers to modify ThreeScene state from React UI
@@ -545,6 +608,43 @@ export class ThreeScene {
       this.tweenGroup.add(t3);
       t3.start();
     }
+  }
+
+  public rotatePivotTo(targetX: number, targetY: number, targetZ: number) {
+    if (!this.pivot) return;
+
+    this.tweenGroup.removeAll();
+    const duration = 600;
+
+    const rotProxy = {
+      x: this.pivot.rotation.x,
+      y: this.pivot.rotation.y,
+      z: this.pivot.rotation.z,
+    };
+
+    // Calculate shortest path for rotations
+    let diffY = targetY - rotProxy.y;
+    diffY = Math.atan2(Math.sin(diffY), Math.cos(diffY));
+    const finalY = rotProxy.y + diffY;
+
+    let diffX = targetX - rotProxy.x;
+    diffX = Math.atan2(Math.sin(diffX), Math.cos(diffX));
+    const finalX = rotProxy.x + diffX;
+
+    let diffZ = targetZ - rotProxy.z;
+    diffZ = Math.atan2(Math.sin(diffZ), Math.cos(diffZ));
+    const finalZ = rotProxy.z + diffZ;
+
+    const t = new TWEEN.Tween(rotProxy)
+      .to({ x: finalX, y: finalY, z: finalZ }, duration)
+      .easing(TWEEN.Easing.Cubic.Out)
+      .onUpdate(() => {
+        if (this.pivot) {
+          this.pivot.rotation.set(rotProxy.x, rotProxy.y, rotProxy.z);
+        }
+      });
+    this.tweenGroup.add(t);
+    t.start();
   }
 
   public triggerDrawLines() {
@@ -705,6 +805,194 @@ export class ThreeScene {
     }
   }
 
+  private initGizmo() {
+    this.gizmoScene = new THREE.Scene();
+    this.gizmoCamera = new THREE.OrthographicCamera(-1.8, 1.8, 1.8, -1.8, 0.1, 100);
+    this.gizmoCamera.position.set(0, 0, 5);
+    this.gizmoCamera.lookAt(0, 0, 0);
+
+    this.raycaster = new THREE.Raycaster();
+    this.gizmoGroup = new THREE.Group();
+    this.gizmoScene.add(this.gizmoGroup);
+
+    const RAD = Math.PI / 180;
+
+    const createFaceTexture = (text: string) => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 128;
+      canvas.height = 128;
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, 128, 128);
+
+        ctx.strokeStyle = '#2e4a6b';
+        ctx.lineWidth = 12;
+        ctx.strokeRect(0, 0, 128, 128);
+
+        ctx.font = '900 28px Inter, Arial, sans-serif';
+        ctx.fillStyle = '#2e4a6b';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(text, 64, 64);
+      }
+      const texture = new THREE.CanvasTexture(canvas);
+      return texture;
+    };
+
+    // Create a single solid cube
+    const materials = [
+      new THREE.MeshBasicMaterial({ map: createFaceTexture('RIGHT') }),
+      new THREE.MeshBasicMaterial({ map: createFaceTexture('LEFT') }),
+      new THREE.MeshBasicMaterial({ map: createFaceTexture('TOP') }),
+      new THREE.MeshBasicMaterial({ map: createFaceTexture('BOTTOM') }),
+      new THREE.MeshBasicMaterial({ map: createFaceTexture('FRONT') }),
+      new THREE.MeshBasicMaterial({ map: createFaceTexture('BACK') }),
+    ];
+    this.gizmoCube = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.6, 1.6), materials);
+    this.gizmoGroup.add(this.gizmoCube);
+
+    // Create a single transparent highlight box
+    this.highlightMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(1, 1, 1),
+      new THREE.MeshBasicMaterial({
+        color: 0x2e4a6b,
+        transparent: true,
+        opacity: 0.55,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -4,
+      })
+    );
+    this.highlightMesh.visible = false;
+    this.gizmoGroup.add(this.highlightMesh);
+
+    // Define coordinates & sizes for the 26 snapping sections (faces, edges, corners)
+    // Offset all positions inward so highlights fit strictly within the cube bounds
+    this.gizmoZones = [
+      // 6 Faces (thickness 0.05, centered flat against face surfaces)
+      { name: 'FRONT', pos: [0, 0, 0.775], size: [1.0, 1.0, 0.05], rot: [0, 90, 0] },
+      { name: 'BACK', pos: [0, 0, -0.775], size: [1.0, 1.0, 0.05], rot: [0, -90, 0] },
+      { name: 'LEFT', pos: [-0.775, 0, 0], size: [0.05, 1.0, 1.0], rot: [0, 180, 0] },
+      { name: 'RIGHT', pos: [0.775, 0, 0], size: [0.05, 1.0, 1.0], rot: [0, 0, 0] },
+      { name: 'TOP', pos: [0, 0.775, 0], size: [1.0, 0.05, 1.0], rot: [90, 90, 0] },
+      { name: 'BOTTOM', pos: [0, -0.775, 0], size: [1.0, 0.05, 1.0], rot: [-90, 90, 0] },
+
+      // 12 Edges (size 0.3 beveled edge highlights shifted inward)
+      { name: 'FRONT-TOP', pos: [0, 0.65, 0.65], size: [1.0, 0.3, 0.3], rot: [45, 90, 0] },
+      { name: 'FRONT-BOTTOM', pos: [0, -0.65, 0.65], size: [1.0, 0.3, 0.3], rot: [-45, 90, 0] },
+      { name: 'FRONT-LEFT', pos: [-0.65, 0, 0.65], size: [0.3, 1.0, 0.3], rot: [0, 135, 0] },
+      { name: 'FRONT-RIGHT', pos: [0.65, 0, 0.65], size: [0.3, 1.0, 0.3], rot: [0, 45, 0] },
+      { name: 'BACK-TOP', pos: [0, 0.65, -0.65], size: [1.0, 0.3, 0.3], rot: [45, -90, 0] },
+      { name: 'BACK-BOTTOM', pos: [0, -0.65, -0.65], size: [1.0, 0.3, 0.3], rot: [-45, -90, 0] },
+      { name: 'BACK-LEFT', pos: [-0.65, 0, -0.65], size: [0.3, 1.0, 0.3], rot: [0, -135, 0] },
+      { name: 'BACK-RIGHT', pos: [0.65, 0, -0.65], size: [0.3, 1.0, 0.3], rot: [0, -45, 0] },
+      { name: 'TOP-LEFT', pos: [-0.65, 0.65, 0], size: [0.3, 0.3, 1.0], rot: [45, 180, 0] },
+      { name: 'TOP-RIGHT', pos: [0.65, 0.65, 0], size: [0.3, 0.3, 1.0], rot: [45, 0, 0] },
+      { name: 'BOTTOM-LEFT', pos: [-0.65, -0.65, 0], size: [0.3, 0.3, 1.0], rot: [-45, 180, 0] },
+      { name: 'BOTTOM-RIGHT', pos: [0.65, -0.65, 0], size: [0.3, 0.3, 1.0], rot: [-45, 0, 0] },
+
+      // 8 Corners (size 0.3 block highlights shifted inward)
+      { name: 'FRONT-TOP-LEFT', pos: [-0.65, 0.65, 0.65], size: [0.3, 0.3, 0.3], rot: [45, 135, 0] },
+      { name: 'FRONT-TOP-RIGHT', pos: [0.65, 0.65, 0.65], size: [0.3, 0.3, 0.3], rot: [45, 45, 0] },
+      { name: 'FRONT-BOTTOM-LEFT', pos: [-0.65, -0.65, 0.65], size: [0.3, 0.3, 0.3], rot: [-45, 135, 0] },
+      { name: 'FRONT-BOTTOM-RIGHT', pos: [0.65, -0.65, 0.65], size: [0.3, 0.3, 0.3], rot: [-45, 45, 0] },
+      { name: 'BACK-TOP-LEFT', pos: [-0.65, 0.65, -0.65], size: [0.3, 0.3, 0.3], rot: [45, -135, 0] },
+      { name: 'BACK-TOP-RIGHT', pos: [0.65, 0.65, -0.65], size: [0.3, 0.3, 0.3], rot: [45, -45, 0] },
+      { name: 'BACK-BOTTOM-LEFT', pos: [-0.65, -0.65, -0.65], size: [0.3, 0.3, 0.3], rot: [-45, -135, 0] },
+      { name: 'BACK-BOTTOM-RIGHT', pos: [0.65, -0.65, -0.65], size: [0.3, 0.3, 0.3], rot: [-45, -45, 0] },
+    ].map(z => ({
+      name: z.name,
+      localPos: new THREE.Vector3(z.pos[0], z.pos[1], z.pos[2]),
+      size: new THREE.Vector3(z.size[0], z.size[1], z.size[2]),
+      targetRot: new THREE.Vector3(z.rot[0] * RAD, z.rot[1] * RAD, z.rot[2] * RAD)
+    }));
+  }
+
+  private handleGizmoHover(mx: number, my: number) {
+    if (!this.gizmoScene || !this.gizmoCamera) return;
+
+    const gizmoSize = 140;
+    const gizmoLeft = 32;
+    const gizmoTop = 120;
+
+    if (mx >= gizmoLeft && mx <= gizmoLeft + gizmoSize && my >= gizmoTop && my <= gizmoTop + gizmoSize) {
+      const gx = ((mx - gizmoLeft) / gizmoSize) * 2 - 1;
+      const gy = -(((my - gizmoTop) / gizmoSize) * 2 - 1);
+
+      this.raycaster.setFromCamera(new THREE.Vector2(gx, gy), this.gizmoCamera);
+      const intersects = this.raycaster.intersectObject(this.gizmoCube);
+
+      if (intersects.length > 0) {
+        const localPoint = intersects[0].point.clone();
+        this.gizmoCube.worldToLocal(localPoint);
+
+        // Find the nearest classified zone (face, edge, or corner)
+        let minDist = Infinity;
+        let nearestZone = null;
+        for (const zone of this.gizmoZones) {
+          const dist = localPoint.distanceTo(zone.localPos);
+          if (dist < minDist) {
+            minDist = dist;
+            nearestZone = zone;
+          }
+        }
+
+        if (nearestZone) {
+          this.hoveredZone = nearestZone;
+          this.highlightMesh.position.copy(nearestZone.localPos);
+          this.highlightMesh.scale.copy(nearestZone.size);
+          this.highlightMesh.visible = true;
+          this.canvas.style.cursor = 'pointer';
+          return;
+        }
+      }
+    }
+
+    if (this.hoveredZone) {
+      this.hoveredZone = null;
+      this.highlightMesh.visible = false;
+      this.canvas.style.cursor = 'default';
+    }
+  }
+
+  private handleGizmoClick(mx: number, my: number) {
+    if (!this.gizmoScene || !this.gizmoCamera) return;
+
+    const gizmoSize = 140;
+    const gizmoLeft = 32;
+    const gizmoTop = 120;
+
+    const gx = ((mx - gizmoLeft) / gizmoSize) * 2 - 1;
+    const gy = -(((my - gizmoTop) / gizmoSize) * 2 - 1);
+
+    this.raycaster.setFromCamera(new THREE.Vector2(gx, gy), this.gizmoCamera);
+    const intersects = this.raycaster.intersectObject(this.gizmoCube);
+
+    if (intersects.length > 0) {
+      const localPoint = intersects[0].point.clone();
+      this.gizmoCube.worldToLocal(localPoint);
+
+      let minDist = Infinity;
+      let nearestZone = null;
+      for (const zone of this.gizmoZones) {
+        const dist = localPoint.distanceTo(zone.localPos);
+        if (dist < minDist) {
+          minDist = dist;
+          nearestZone = zone;
+        }
+      }
+
+      if (nearestZone) {
+        this.rotatePivotTo(nearestZone.targetRot.x, nearestZone.targetRot.y, nearestZone.targetRot.z);
+        if (this.onGizmoClickCallback) {
+          this.onGizmoClickCallback();
+        }
+      }
+    }
+  }
+
   public dispose() {
     if (this.animationFrameId !== null) {
       cancelAnimationFrame(this.animationFrameId);
@@ -754,6 +1042,30 @@ export class ThreeScene {
       }
     });
     this.drawGlowPoints = [];
+
+    if (this.gizmoCube) {
+      this.gizmoCube.geometry.dispose();
+      if (Array.isArray(this.gizmoCube.material)) {
+        this.gizmoCube.material.forEach((mat) => {
+          if ((mat as any).map) (mat as any).map.dispose();
+          mat.dispose();
+        });
+      } else if (this.gizmoCube.material) {
+        if ((this.gizmoCube.material as any).map) (this.gizmoCube.material as any).map.dispose();
+        this.gizmoCube.material.dispose();
+      }
+    }
+
+    if (this.highlightMesh) {
+      this.highlightMesh.geometry.dispose();
+      if (Array.isArray(this.highlightMesh.material)) {
+        this.highlightMesh.material.forEach((mat) => mat.dispose());
+      } else if (this.highlightMesh.material) {
+        this.highlightMesh.material.dispose();
+      }
+    }
+
+    if (this.gizmoScene) this.gizmoScene.clear();
 
     if (this.model) {
       this.model.traverse((child) => {
