@@ -206,7 +206,7 @@ export default function ModelViewer({ className = '' }: ModelViewerProps) {
               type="range" min="2" max="40" value={speed}
               onChange={(e) => setSpeed(Number(e.target.value))}
               className="w-full h-1 rounded-full appearance-none cursor-pointer"
-              style={{ accentColor: SLATE }}
+              style={{ accentColor: SLATE, background: 'rgba(46, 74, 107, 0.15)' }}
             />
           </div>
         </div>
@@ -254,7 +254,7 @@ export default function ModelViewer({ className = '' }: ModelViewerProps) {
             type="range" min="2" max="40" value={speed}
             onChange={(e) => setSpeed(Number(e.target.value))}
             className="flex-1 h-[2px] rounded-full appearance-none cursor-pointer"
-            style={{ accentColor: '#7fa8cc' }}
+            style={{ accentColor: '#7fa8cc', background: 'rgba(255, 255, 255, 0.2)' }}
           />
         </div>
 
