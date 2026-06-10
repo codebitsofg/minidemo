@@ -225,8 +225,8 @@ export class ThreeScene {
                     const uScanColor = { value: new THREE.Color(0x00f0ff) }; // Neon cyan scan line
                     const uTime = { value: 0.0 };
 
-                    // Set scan range to exactly 12% of the model's height for a bigger glow
-                    const uScanRange = { value: modelHeight * 0.12 };
+                    // Set scan range to exactly 24% of the model's height for a thicker glow
+                    const uScanRange = { value: modelHeight * 0.24 };
 
                     shader.uniforms.uScanY = uScanY;
                     shader.uniforms.uScanColor = uScanColor;
@@ -261,7 +261,9 @@ export class ThreeScene {
                     shader.fragmentShader = shader.fragmentShader.replace(
                       '#include <dithering_fragment>',
                       `#include <dithering_fragment>
-                       float scanDist = abs(vScanWorldPosition.y - uScanY);
+                       // Add a wavy ripple effect that travels across the model's X and Z axes
+                       float wave = sin(vScanWorldPosition.x * 6.0 + uTime * 8.0) * cos(vScanWorldPosition.z * 6.0 + uTime * 4.0) * (uScanRange * 0.45);
+                       float scanDist = abs(vScanWorldPosition.y - (uScanY + wave));
                        if (scanDist < uScanRange) {
                          float baseDistRatio = scanDist / uScanRange;
                          
@@ -466,7 +468,7 @@ export class ThreeScene {
       } else {
         // Scan starts from top (+height/2) and sweeps to bottom (-height/2)
         // Add extra buffer on either side so the line sweeps fully into/out of view
-        const range = this.modelHeight * 1.2;
+        const range = this.modelHeight * 1.5;
         const currentY = (range / 2) - progress * range;
         this.scanUniforms.forEach((u) => {
           u.value = currentY;
