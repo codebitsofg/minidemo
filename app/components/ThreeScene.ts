@@ -37,6 +37,14 @@ export class ThreeScene {
 
   private isWireframe: boolean = false;
 
+  // Offer transition properties
+  private isOfferActive: boolean = false;
+  private modelRadius: number = 0;
+  private defaultCameraPosition = new THREE.Vector3();
+  private targetPivotPosition = new THREE.Vector3();
+  private targetPivotScale = new THREE.Vector3(1, 1, 1);
+  private targetPivotRotation = new THREE.Euler(0, 90 * (Math.PI / 180), 10 * (Math.PI / 180));
+
   constructor(
     container: HTMLDivElement,
     canvas: HTMLCanvasElement,
@@ -257,7 +265,9 @@ export class ThreeScene {
         this.camera.far = cameraDistance * 10;
         this.camera.updateProjectionMatrix();
 
+        this.modelRadius = radius;
         this.camera.position.set(0, 0, cameraDistance);
+        this.defaultCameraPosition.set(0, 0, cameraDistance);
         this.camera.lookAt(0, 0, 0);
 
         this.controls.target.set(0, 0, 0);
@@ -306,6 +316,27 @@ export class ThreeScene {
   private animate = () => {
     this.animationFrameId = requestAnimationFrame(this.animate);
     this.controls.update();
+
+    if (this.pivot) {
+      this.pivot.position.lerp(this.targetPivotPosition, 0.08);
+      this.pivot.scale.lerp(this.targetPivotScale, 0.08);
+      const targetQuat = new THREE.Quaternion().setFromEuler(this.targetPivotRotation);
+      this.pivot.quaternion.slerp(targetQuat, 0.08);
+    }
+
+    if (!this.controls.enabled) {
+      this.camera.position.lerp(this.defaultCameraPosition, 0.08);
+      this.controls.target.lerp(new THREE.Vector3(0, 0, 0), 0.08);
+
+      if (!this.isOfferActive) {
+        const dist = this.camera.position.distanceTo(this.defaultCameraPosition);
+        if (dist < 0.05) {
+          this.camera.position.copy(this.defaultCameraPosition);
+          this.controls.target.set(0, 0, 0);
+          this.controls.enabled = true;
+        }
+      }
+    }
 
     if (this.isScanning) {
       const elapsed = Date.now() - this.scanStartTime;
@@ -383,10 +414,8 @@ export class ThreeScene {
     this.isScanning = true;
   }
 
-  public triggerDrawLines() {
-    if (this.isDrawingLines || !this.pivot || !this.model) return;
-
-    // Clear previous lines from pivot
+  public clearLines() {
+    this.isDrawingLines = false;
     this.drawLines.forEach((cylinder) => {
       if (this.pivot) this.pivot.remove(cylinder);
       cylinder.geometry.dispose();
@@ -408,6 +437,33 @@ export class ThreeScene {
       }
     });
     this.drawBgLines = [];
+    this.lineLengths = [];
+  }
+
+  public toggleOffer(show: boolean) {
+    this.isOfferActive = show;
+    if (this.pivot) {
+      if (show) {
+        this.clearLines();
+        this.controls.enabled = false;
+
+        // Target: move left center (e.g. -modelRadius * 1.1), make it bigger (1.6), and rotate on X and Y axis a bit
+        this.targetPivotPosition.set(-this.modelRadius * 1.1, 0, 0);
+        this.targetPivotScale.set(1.6, 1.6, 1.6);
+        this.targetPivotRotation.set(20 * (Math.PI / 180), 130 * (Math.PI / 180), 0);
+      } else {
+        // We will keep controls.enabled = false while lerping back (handled in animate loop)
+        this.targetPivotPosition.set(0, 0, 0);
+        this.targetPivotScale.set(1, 1, 1);
+        this.targetPivotRotation.set(0, 90 * (Math.PI / 180), 10 * (Math.PI / 180));
+      }
+    }
+  }
+
+  public triggerDrawLines() {
+    if (this.isDrawingLines || !this.pivot || !this.model) return;
+
+    this.clearLines();
     const h = this.modelHeight;
     const d = this.modelDepth; // Clean depth of model, which becomes screen-space width after 90 deg rotation
 
@@ -426,7 +482,7 @@ export class ThreeScene {
     const startZ = -d / 2 - gap; // Outer left reference
     const lineLength = d / 2 + gap;
     const endZ = startZ - lineLength; // Leftmost boundary
-    
+
     // Thickness of the lines (made thicker for better visibility)
     const radiusBg = h * 0.005;
     const radiusFg = h * 0.0055; // Slightly thicker to fully cover the background track without Z-fighting
@@ -438,7 +494,7 @@ export class ThreeScene {
       // Distribute fully from top to bottom along Y
       const currentY = (h / 2) - i * (h / 34);
       startYs.push(currentY);
-      
+
       // Determine left edge starting Z based on Y level (accounting for bottom overhang)
       let lineStartZ = -d / 2 - gap; // Main body left edge
       if (currentY < -h * 0.18) {
