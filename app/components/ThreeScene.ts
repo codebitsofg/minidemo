@@ -17,7 +17,7 @@ export class ThreeScene {
   private pivot: THREE.Group | null = null;
   private isScanning: boolean = false;
   private scanStartTime: number = 0;
-  private scanDuration: number = 2500; // 2.5 seconds
+  private scanDuration: number = 4500; // 4.5 seconds
   private modelHeight: number = 0;
   private modelWidth: number = 0;
   private modelDepth: number = 0;
