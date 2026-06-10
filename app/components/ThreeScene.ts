@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as TWEEN from '@tweenjs/tween.js';
 
@@ -10,7 +9,6 @@ export class ThreeScene {
   private scene!: THREE.Scene;
   private camera!: THREE.PerspectiveCamera;
   private renderer!: THREE.WebGLRenderer;
-  private controls!: OrbitControls;
   private dirLight!: THREE.DirectionalLight;
   private rimLight!: THREE.PointLight;
   private scanUniforms: { value: number }[] = [];
@@ -42,13 +40,16 @@ export class ThreeScene {
   private isOfferActive: boolean = false;
   private modelRadius: number = 0;
   private defaultCameraPosition = new THREE.Vector3();
-  private targetPivotPosition = new THREE.Vector3();
-  private targetPivotScale = new THREE.Vector3(1, 1, 1);
-  private targetPivotRotation = new THREE.Euler(0, 90 * (Math.PI / 180), 10 * (Math.PI / 180));
-  private targetCameraPos = new THREE.Vector3();
-  private targetControlsTar = new THREE.Vector3();
   private tweenGroup = new TWEEN.Group();
-  private isTweeningCamera: boolean = false;
+
+  // Mouse drag rotation
+  private isDragging: boolean = false;
+  private dragEnabled: boolean = true;
+  private prevMouse = { x: 0, y: 0 };
+  // Velocity (radians/frame) with inertia decay
+  private rotVelocity = { x: 0, y: 0 };
+  private readonly DRAG_SPEED = 0.005;
+  private readonly INERTIA = 0.92;
 
   constructor(
     container: HTMLDivElement,
@@ -63,6 +64,7 @@ export class ThreeScene {
     this.init();
     this.loadModel(onProgress, onSuccess, onError);
     this.setupResizeObserver();
+    this.setupMouseEvents();
     this.animate();
   }
 
@@ -122,13 +124,6 @@ export class ThreeScene {
     this.rimLight.position.set(-5, -3, -5);
     this.scene.add(this.rimLight);
 
-    // 5. Controls Setup
-    this.controls = new OrbitControls(this.camera, this.canvas);
-    this.controls.enableDamping = true;
-    this.controls.dampingFactor = 0.05;
-    this.controls.maxPolarAngle = Math.PI / 1.8;
-    this.controls.minDistance = 0.5;
-    this.controls.maxDistance = 50;
   }
 
   private loadModel(
@@ -273,14 +268,7 @@ export class ThreeScene {
         this.modelRadius = radius;
         this.camera.position.set(0, 0, cameraDistance);
         this.defaultCameraPosition.set(0, 0, cameraDistance);
-        this.targetCameraPos.copy(this.defaultCameraPosition);
-        this.targetControlsTar.set(0, 0, 0);
         this.camera.lookAt(0, 0, 0);
-
-        this.controls.target.set(0, 0, 0);
-        this.controls.minDistance = radius * 1.2;
-        this.controls.maxDistance = cameraDistance * 4;
-        this.controls.update();
 
         // Start scanning animation
         this.modelHeight = size.y;
@@ -320,13 +308,65 @@ export class ThreeScene {
     this.resizeObserver.observe(this.container);
   }
 
+  private setupMouseEvents() {
+    const onPointerDown = (e: PointerEvent) => {
+      if (!this.dragEnabled) return;
+      this.isDragging = true;
+      this.prevMouse.x = e.clientX;
+      this.prevMouse.y = e.clientY;
+      this.rotVelocity.x = 0;
+      this.rotVelocity.y = 0;
+      this.canvas.setPointerCapture(e.pointerId);
+    };
+
+    const onPointerMove = (e: PointerEvent) => {
+      if (!this.isDragging || !this.pivot || !this.dragEnabled) return;
+      const dx = e.clientX - this.prevMouse.x;
+      const dy = e.clientY - this.prevMouse.y;
+      this.prevMouse.x = e.clientX;
+      this.prevMouse.y = e.clientY;
+
+      // Accumulate velocity so inertia continues after release
+      this.rotVelocity.y = dx * this.DRAG_SPEED;
+      this.rotVelocity.x = dy * this.DRAG_SPEED;
+
+      this.pivot.rotation.y += this.rotVelocity.y;
+      this.pivot.rotation.x += this.rotVelocity.x;
+    };
+
+    const onPointerUp = () => {
+      this.isDragging = false;
+    };
+
+    this.canvas.addEventListener('pointerdown', onPointerDown);
+    this.canvas.addEventListener('pointermove', onPointerMove);
+    this.canvas.addEventListener('pointerup', onPointerUp);
+    this.canvas.addEventListener('pointercancel', onPointerUp);
+
+    // Store for cleanup
+    this._pointerDown = onPointerDown;
+    this._pointerMove = onPointerMove;
+    this._pointerUp = onPointerUp;
+  }
+
+  // Event handler refs for cleanup
+  private _pointerDown?: (e: PointerEvent) => void;
+  private _pointerMove?: (e: PointerEvent) => void;
+  private _pointerUp?: () => void;
+
   private animate = (time?: number) => {
     this.animationFrameId = requestAnimationFrame(this.animate);
-    
-    if (!this.isTweeningCamera) {
-      this.controls.update();
-    }
     this.tweenGroup.update(time ?? performance.now());
+
+    // Apply inertia rotation to pivot when not tweening and not actively dragging
+    if (!this.isDragging && !this.isOfferActive && this.pivot) {
+      if (Math.abs(this.rotVelocity.x) > 0.00001 || Math.abs(this.rotVelocity.y) > 0.00001) {
+        this.pivot.rotation.x += this.rotVelocity.x;
+        this.pivot.rotation.y += this.rotVelocity.y;
+        this.rotVelocity.x *= this.INERTIA;
+        this.rotVelocity.y *= this.INERTIA;
+      }
+    }
 
     if (this.isScanning) {
       const elapsed = Date.now() - this.scanStartTime;
@@ -440,33 +480,32 @@ export class ThreeScene {
     if (show) {
       this.clearLines();
 
-      // Lock OrbitControls so user can't interact during offer view
-      this.controls.enableRotate = false;
-      this.controls.enableZoom = false;
-      this.controls.enablePan = false;
+      // Disable drag while the offer is displayed
+      this.dragEnabled = false;
+      this.isDragging = false;
+      this.rotVelocity.x = 0;
+      this.rotVelocity.y = 0;
 
-      // Shift the model to the left by moving it in world space
+      // Shift left, scale up, tilt to offer pose
       const t1 = new TWEEN.Tween(this.pivot.position)
         .to({ x: -this.modelRadius * 0.75, y: 0, z: 0 }, duration)
         .easing(TWEEN.Easing.Cubic.Out);
       this.tweenGroup.add(t1);
       t1.start();
 
-      // Scale up
       const t2 = new TWEEN.Tween(this.pivot.scale)
         .to({ x: 1.6, y: 1.6, z: 1.6 }, duration)
         .easing(TWEEN.Easing.Cubic.Out);
       this.tweenGroup.add(t2);
       t2.start();
 
-      // Rotate — tween via plain proxy to correctly trigger THREE.Euler setters
       const rotProxy = {
         x: this.pivot.rotation.x,
         y: this.pivot.rotation.y,
         z: this.pivot.rotation.z,
       };
       const t3 = new TWEEN.Tween(rotProxy)
-        .to({ x: 20 * (Math.PI / 180), y: 130 * (Math.PI / 180), z: 0 }, duration)
+        .to({ x: -20 * (Math.PI / 180), y: 45 * (Math.PI / 180), z: 5 * (Math.PI / 180) }, duration)
         .easing(TWEEN.Easing.Cubic.Out)
         .onUpdate(() => {
           this.pivot!.rotation.set(rotProxy.x, rotProxy.y, rotProxy.z);
@@ -475,21 +514,19 @@ export class ThreeScene {
       t3.start();
 
     } else {
-      // Slide model back to center
+      // Slide back to center, reset scale and rotation, then re-enable drag
       const t1 = new TWEEN.Tween(this.pivot.position)
         .to({ x: 0, y: 0, z: 0 }, duration)
         .easing(TWEEN.Easing.Cubic.Out);
       this.tweenGroup.add(t1);
       t1.start();
 
-      // Reset scale
       const t2 = new TWEEN.Tween(this.pivot.scale)
         .to({ x: 1, y: 1, z: 1 }, duration)
         .easing(TWEEN.Easing.Cubic.Out);
       this.tweenGroup.add(t2);
       t2.start();
 
-      // Reset rotation via proxy
       const rotProxy = {
         x: this.pivot.rotation.x,
         y: this.pivot.rotation.y,
@@ -502,10 +539,8 @@ export class ThreeScene {
           this.pivot!.rotation.set(rotProxy.x, rotProxy.y, rotProxy.z);
         })
         .onComplete(() => {
-          // Unlock OrbitControls
-          this.controls.enableRotate = true;
-          this.controls.enableZoom = true;
-          this.controls.enablePan = true;
+          // Re-enable drag once the model is back in its resting pose
+          this.dragEnabled = true;
         });
       this.tweenGroup.add(t3);
       t3.start();
@@ -679,7 +714,13 @@ export class ThreeScene {
       this.resizeObserver.disconnect();
     }
 
-    this.controls.dispose();
+    // Remove mouse event listeners
+    if (this._pointerDown) this.canvas.removeEventListener('pointerdown', this._pointerDown);
+    if (this._pointerMove) this.canvas.removeEventListener('pointermove', this._pointerMove);
+    if (this._pointerUp) {
+      this.canvas.removeEventListener('pointerup', this._pointerUp);
+      this.canvas.removeEventListener('pointercancel', this._pointerUp);
+    }
 
     // Dispose drawn lines
     this.drawLines.forEach((line) => {
