@@ -12,6 +12,7 @@ export class ThreeScene {
   private dirLight!: THREE.DirectionalLight;
   private rimLight!: THREE.PointLight;
   private scanUniforms: { value: number }[] = [];
+  private scanTimeUniforms: { value: number }[] = [];
   private model: THREE.Group | null = null;
   private pivot: THREE.Group | null = null;
   private isScanning: boolean = false;
@@ -158,6 +159,7 @@ export class ThreeScene {
         this.model = gltf.scene;
 
         this.scanUniforms = [];
+        this.scanTimeUniforms = [];
 
         // 1. First compute bounding box and size to know the scale of the model
         const tempScene = new THREE.Scene();
@@ -189,6 +191,7 @@ export class ThreeScene {
         this.scene.updateMatrixWorld(true);
 
         this.scanUniforms = [];
+        this.scanTimeUniforms = [];
 
         // 2. Traverse meshes to apply materials, shadows, and custom scan shaders
         this.model.traverse((child) => {
@@ -219,16 +222,19 @@ export class ThreeScene {
                   // Inject custom scan shader modification
                   mat.onBeforeCompile = (shader) => {
                     const uScanY = { value: -999.0 };
-                    const uScanColor = { value: new THREE.Color(0x7fa8cc) }; // Steel-blue scan line
+                    const uScanColor = { value: new THREE.Color(0x00f0ff) }; // Neon cyan scan line
+                    const uTime = { value: 0.0 };
 
-                    // Set scan range to exactly 4% of the model's height so it scales perfectly
-                    const uScanRange = { value: modelHeight * 0.04 };
+                    // Set scan range to exactly 12% of the model's height for a bigger glow
+                    const uScanRange = { value: modelHeight * 0.12 };
 
                     shader.uniforms.uScanY = uScanY;
                     shader.uniforms.uScanColor = uScanColor;
                     shader.uniforms.uScanRange = uScanRange;
+                    shader.uniforms.uTime = uTime;
 
                     this.scanUniforms.push(uScanY);
+                    this.scanTimeUniforms.push(uTime);
 
                     // Vertex shader: pass world Y position to fragment shader
                     shader.vertexShader = shader.vertexShader.replace(
@@ -249,16 +255,34 @@ export class ThreeScene {
                        varying vec3 vScanWorldPosition;
                        uniform float uScanY;
                        uniform vec3 uScanColor;
-                       uniform float uScanRange;`
+                       uniform float uScanRange;
+                       uniform float uTime;`
                     );
                     shader.fragmentShader = shader.fragmentShader.replace(
                       '#include <dithering_fragment>',
                       `#include <dithering_fragment>
                        float scanDist = abs(vScanWorldPosition.y - uScanY);
                        if (scanDist < uScanRange) {
-                         float scanIntensity = 1.0 - (scanDist / uScanRange);
-                         scanIntensity = pow(scanIntensity, 2.0); // sharp laser peak
-                         gl_FragColor.rgb = mix(gl_FragColor.rgb, uScanColor, scanIntensity * 0.95);
+                         float baseDistRatio = scanDist / uScanRange;
+                         
+                         // Pulses and shimmers for a lively tech feel
+                         float pulse = 1.0 + 0.15 * sin(uTime * 15.0);
+                         float shimmer = 1.0 + 0.08 * sin(vScanWorldPosition.y * 150.0 + uTime * 30.0);
+                         
+                         // Wide soft outer glow
+                         float outerGlow = pow(1.0 - baseDistRatio, 2.5) * pulse * shimmer;
+                         
+                         // Bright, white-hot laser core at the center line
+                         float coreRange = uScanRange * 0.15;
+                         float coreGlow = 0.0;
+                         if (scanDist < coreRange) {
+                           coreGlow = pow(1.0 - (scanDist / coreRange), 2.5) * 1.5;
+                         }
+                         
+                         vec3 finalGlowColor = mix(uScanColor, vec3(1.0), coreGlow * 0.7);
+                         float totalGlowIntensity = clamp(outerGlow + coreGlow, 0.0, 1.0);
+                         
+                         gl_FragColor.rgb = mix(gl_FragColor.rgb, finalGlowColor, totalGlowIntensity * 0.95);
                        }`
                     );
                   };
@@ -406,6 +430,13 @@ export class ThreeScene {
   private animate = (time?: number) => {
     this.animationFrameId = requestAnimationFrame(this.animate);
     this.tweenGroup.update(time ?? performance.now());
+
+    if (this.scanTimeUniforms.length > 0) {
+      const timeSec = (time ?? performance.now()) * 0.001;
+      this.scanTimeUniforms.forEach((u) => {
+        u.value = timeSec;
+      });
+    }
 
     // Apply inertia rotation to pivot when not tweening and not actively dragging
     if (!this.isDragging && !this.isOfferActive && this.pivot) {
