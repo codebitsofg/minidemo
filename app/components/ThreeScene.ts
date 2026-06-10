@@ -183,7 +183,7 @@ export class ThreeScene {
 
         // Rotate the model horizontally by 90 degrees (in radians)
         this.pivot.rotation.y = 90 * (Math.PI / 180);
-        this.pivot.rotation.z = 10 * (Math.PI / 180);
+        this.pivot.rotation.z = 0;
 
         this.scene.add(this.pivot);
         this.scene.updateMatrixWorld(true);
@@ -595,7 +595,7 @@ export class ThreeScene {
         z: this.pivot.rotation.z,
       };
       const t3 = new TWEEN.Tween(rotProxy)
-        .to({ x: 0, y: 90 * (Math.PI / 180), z: 10 * (Math.PI / 180) }, duration)
+        .to({ x: 0, y: 90 * (Math.PI / 180), z: 0 }, duration)
         .easing(TWEEN.Easing.Cubic.Out)
         .onUpdate(() => {
           this.pivot!.rotation.set(rotProxy.x, rotProxy.y, rotProxy.z);
@@ -816,9 +816,9 @@ export class ThreeScene {
 
     const RAD = Math.PI / 180;
 
-    // Set the initial/resting rotation offset (Y=90, Z=10)
+    // Set the initial/resting rotation offset (Y=90, Z=0)
     const qInitial = new THREE.Quaternion().setFromEuler(
-      new THREE.Euler(0, 90 * RAD, 10 * RAD)
+      new THREE.Euler(0, 90 * RAD, 0)
     );
     this.gizmoOffsetInv.copy(qInitial).invert();
 
@@ -911,7 +911,7 @@ export class ThreeScene {
       name: z.name,
       localPos: new THREE.Vector3(z.pos[0], z.pos[1], z.pos[2]),
       size: new THREE.Vector3(z.size[0], z.size[1], z.size[2]),
-      targetRot: new THREE.Vector3(z.rot[0] * RAD, z.rot[1] * RAD, 10 * RAD)
+      targetRot: new THREE.Vector3(z.rot[0] * RAD, z.rot[1] * RAD, z.rot[2] * RAD)
     }));
   }
 
