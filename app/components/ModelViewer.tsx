@@ -238,7 +238,7 @@ export default function ModelViewer({ className = '' }: ModelViewerProps) {
       <div
         className="absolute bottom-6 z-20 flex flex-col gap-3 px-6 py-4 rounded transition-all duration-500"
         style={{
-          left: isOfferActive ? '30%' : '50%',
+          left: isOfferActive ? 'calc(50% - 190px)' : '50%',
           transform: 'translateX(-50%)',
           background: 'rgba(46,74,107,0.92)',
           backdropFilter: 'blur(12px)',
