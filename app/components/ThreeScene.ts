@@ -24,10 +24,12 @@ export class ThreeScene {
 
   // Drawing lines properties
   private drawLines: THREE.Mesh[] = [];
+  private drawBgLines: THREE.Mesh[] = [];
+  private drawGlowPoints: THREE.Mesh[] = [];
   private lineLengths: number[] = [];
   private isDrawingLines: boolean = false;
   private drawLinesStartTime: number = 0;
-  private drawLinesDuration: number = 2000; // 2 seconds
+  private drawLinesDuration: number = 24000; // 24 seconds
   private lineTargets: THREE.Vector3[] = [];
 
   private animationFrameId: number | null = null;
@@ -337,14 +339,36 @@ export class ThreeScene {
       const elapsed = Date.now() - this.drawLinesStartTime;
       const progress = Math.min(elapsed / this.drawLinesDuration, 1.0);
 
-      // Scale each cylinder to its target length based on progress
+      // Scale each cylinder to its target length sequentially based on progress
       this.drawLines.forEach((cylinder, i) => {
         const targetLen = this.lineLengths[i];
-        cylinder.scale.set(1, progress * targetLen, 1);
+        const numLines = this.drawLines.length;
+        const segmentStart = i / numLines;
+        const segmentEnd = (i + 1) / numLines;
+        const material = cylinder.material as THREE.ShaderMaterial;
+
+        if (progress < segmentStart) {
+          cylinder.scale.set(1, 0, 1);
+          if (material.uniforms && material.uniforms.uGlowIntensity) {
+            material.uniforms.uGlowIntensity.value = 0.0;
+          }
+        } else if (progress > segmentEnd) {
+          cylinder.scale.set(1, targetLen, 1);
+          if (material.uniforms && material.uniforms.uGlowIntensity) {
+            material.uniforms.uGlowIntensity.value = 0.0; // Glow goes away when completed
+          }
+        } else {
+          const localProgress = (progress - segmentStart) / (segmentEnd - segmentStart);
+          cylinder.scale.set(1, localProgress * targetLen, 1);
+          if (material.uniforms && material.uniforms.uGlowIntensity) {
+            material.uniforms.uGlowIntensity.value = 1.0; // Glow active during drawing progress
+          }
+        }
       });
 
       if (progress >= 1.0) {
-        this.isDrawingLines = false;
+        // Reset start time to loop infinitely
+        this.drawLinesStartTime = Date.now();
       }
     }
 
@@ -373,60 +397,108 @@ export class ThreeScene {
       }
     });
     this.drawLines = [];
+
+    this.drawBgLines.forEach((cylinder) => {
+      if (this.pivot) this.pivot.remove(cylinder);
+      cylinder.geometry.dispose();
+      if (Array.isArray(cylinder.material)) {
+        cylinder.material.forEach((m) => m.dispose());
+      } else {
+        cylinder.material.dispose();
+      }
+    });
+    this.drawBgLines = [];
     this.lineLengths = [];
 
     const h = this.modelHeight;
     const d = this.modelDepth; // Clean depth of model, which becomes screen-space width after 90 deg rotation
     
-    // Define direction pointing straight up (90 degrees vertically)
-    const direction = new THREE.Vector3(0, 1, 0);
+    // Define direction pointing straight down (top to bottom)
+    const direction = new THREE.Vector3(0, -1, 0);
 
-    // Generate 10 target lengths (based on model height) and blue gradient colors
+    // Quaternion to orient the cylinders along the direction vector (from default +Y to local -Y)
+    const quaternion = new THREE.Quaternion().setFromUnitVectors(
+      new THREE.Vector3(0, 1, 0),
+      direction
+    );
+
+    // Uniform target length of h * 0.8 and a single vibrant blue color
+    const uniformLength = h * 0.8;
+    const uniformColor = new THREE.Color(0x0055ff);
     this.lineLengths = [];
-    const colors: THREE.Color[] = [];
-    for (let i = 0; i < 10; i++) {
-      // Nice alternating/dynamic pattern: length waves between 0.5h and 0.9h
-      const lengthFactor = 0.5 + 0.4 * Math.abs(Math.sin((i / 9) * Math.PI * 1.5));
-      this.lineLengths.push(h * lengthFactor);
-
-      // Gradient color: Cyan-blue (HSL 0.53) at left to Deep royal blue (HSL 0.63) at right
-      const hue = 0.53 + 0.10 * (i / 9);
-      colors.push(new THREE.Color().setHSL(hue, 1.0, 0.5));
+    for (let i = 0; i < 40; i++) {
+      this.lineLengths.push(uniformLength);
     }
 
-    // Cylinder default orientation is already up (+Y), so no rotation is needed
-    // Thickness of the bold lines (cylinders)
-    const radius = h * 0.008;
+    // Thickness of the lines (even thinner since we have 40 lines)
+    const radiusBg = h * 0.002;
+    const radiusFg = h * 0.0022; // Slightly thicker to fully cover the background track without Z-fighting
 
-    for (let i = 0; i < 10; i++) {
-      // Create a cylinder geometry of unit height 1
-      const geometry = new THREE.CylinderGeometry(radius, radius, 1, 8);
-      // Shift geometry translation so the base origin sits at (0, 0, 0)
-      geometry.translate(0, 0.5, 0);
+    for (let i = 0; i < 40; i++) {
+      const targetLen = this.lineLengths[i];
+      const currentZ = (-d / 2) + i * (d / 39);
+      const offsetPos = new THREE.Vector3(0, h / 2 + targetLen, currentZ);
 
-      const material = new THREE.MeshBasicMaterial({
-        color: colors[i],
+      // 1. Create Background Cylinder (low opacity background track)
+      const bgGeometry = new THREE.CylinderGeometry(radiusBg, radiusBg, 1, 8);
+      bgGeometry.translate(0, 0.5, 0);
+      const bgMaterial = new THREE.MeshBasicMaterial({
+        color: uniformColor,
         transparent: true,
-        opacity: 0.9
+        opacity: 0.12
       });
+      const bgCylinder = new THREE.Mesh(bgGeometry, bgMaterial);
+      bgCylinder.position.copy(offsetPos);
+      bgCylinder.setRotationFromQuaternion(quaternion);
+      bgCylinder.scale.set(1, targetLen, 1); // Full height from the start
+      this.pivot.add(bgCylinder);
+      this.drawBgLines.push(bgCylinder);
 
-      const cylinder = new THREE.Mesh(geometry, material);
-
-      // Offset position: start at the top of the model (h / 2)
-      // Distribute Z coordinates (screen-space X) evenly from left (-d / 2) to right (d / 2)
-      const currentZ = (-d / 2) + i * (d / 9);
-      const offsetPos = new THREE.Vector3(0, h / 2, currentZ);
-      cylinder.position.copy(offsetPos);
-
-      // Start with scale Y = 0 (zero length)
-      cylinder.scale.set(1, 0, 1);
-
-      this.pivot.add(cylinder);
-      this.drawLines.push(cylinder);
+      // 2. Create Foreground Cylinder (with a beautiful progressing glow tip via ShaderMaterial)
+      const fgGeometry = new THREE.CylinderGeometry(radiusFg, radiusFg, 1, 8);
+      fgGeometry.translate(0, 0.5, 0);
+      const fgMaterial = new THREE.ShaderMaterial({
+        uniforms: {
+          uColor: { value: uniformColor },
+          uGlowColor: { value: new THREE.Color(0x88ddff) },
+          uGlowIntensity: { value: 0.0 }
+        },
+        vertexShader: `
+          varying float vY;
+          void main() {
+            vY = position.y;
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: `
+          uniform vec3 uColor;
+          uniform vec3 uGlowColor;
+          uniform float uGlowIntensity;
+          varying float vY;
+          void main() {
+            // Smoothly interpolate to glowing cyan-white over the top 35% of the line, scaled by intensity
+            float glowFactor = smoothstep(0.65, 1.0, vY) * uGlowIntensity;
+            vec3 finalColor = mix(uColor, uGlowColor * 1.8, glowFactor);
+            float alpha = mix(0.95, 1.0, glowFactor);
+            gl_FragColor = vec4(finalColor, alpha);
+          }
+        `,
+        transparent: true
+      });
+      const fgCylinder = new THREE.Mesh(fgGeometry, fgMaterial);
+      fgCylinder.position.copy(offsetPos);
+      fgCylinder.setRotationFromQuaternion(quaternion);
+      fgCylinder.scale.set(1, 0, 1); // Start at zero length
+      this.pivot.add(fgCylinder);
+      this.drawLines.push(fgCylinder);
     }
 
     this.drawLinesStartTime = Date.now();
     this.isDrawingLines = true;
+  }
+
+  public setDrawLinesDuration(duration: number) {
+    this.drawLinesDuration = duration;
   }
 
   public setWireframe(enabled: boolean) {
@@ -485,6 +557,28 @@ export class ThreeScene {
       }
     });
     this.drawLines = [];
+
+    // Dispose background lines
+    this.drawBgLines.forEach((line) => {
+      line.geometry.dispose();
+      if (Array.isArray(line.material)) {
+        line.material.forEach((m) => m.dispose());
+      } else {
+        line.material.dispose();
+      }
+    });
+    this.drawBgLines = [];
+
+    // Dispose glow points
+    this.drawGlowPoints.forEach((point) => {
+      point.geometry.dispose();
+      if (Array.isArray(point.material)) {
+        point.material.forEach((m) => m.dispose());
+      } else {
+        point.material.dispose();
+      }
+    });
+    this.drawGlowPoints = [];
 
     if (this.model) {
       this.model.traverse((child) => {

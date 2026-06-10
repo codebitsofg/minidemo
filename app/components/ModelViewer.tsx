@@ -17,6 +17,7 @@ export default function ModelViewer({ className = '' }: ModelViewerProps) {
   // React-driven control states
   const [isWireframe, setIsWireframe] = useState<boolean>(false);
   const [selectedColor, setSelectedColor] = useState<string>('default');
+  const [speed, setSpeed] = useState<number>(24); // in seconds
 
   // Ref to hold the ThreeScene class instance
   const sceneInstanceRef = useRef<ThreeScene | null>(null);
@@ -51,6 +52,7 @@ export default function ModelViewer({ className = '' }: ModelViewerProps) {
     // Apply the initial states
     sceneInstance.setWireframe(isWireframe);
     sceneInstance.setLightingMood(selectedColor);
+    sceneInstance.setDrawLinesDuration(speed * 1000);
 
     // Clean up Three.js WebGL context on unmount
     return () => {
@@ -75,6 +77,13 @@ export default function ModelViewer({ className = '' }: ModelViewerProps) {
     }
   }, [selectedColor]);
 
+  // Update Three.js instance when speed changes
+  useEffect(() => {
+    if (sceneInstanceRef.current) {
+      sceneInstanceRef.current.setDrawLinesDuration(speed * 1000);
+    }
+  }, [speed]);
+
   const handleStartScan = () => {
     if (sceneInstanceRef.current) {
       sceneInstanceRef.current.triggerScan();
@@ -92,20 +101,39 @@ export default function ModelViewer({ className = '' }: ModelViewerProps) {
       {/* 3D Canvas */}
       <canvas ref={canvasRef} className="w-full h-full block touch-none" />
 
-      {/* Floating Action Buttons */}
-      <div className="absolute bottom-6 left-1/2 -translate-x-1/2 flex gap-4 z-20 pointer-events-auto">
-        <button
-          onClick={handleStartScan}
-          className="px-6 py-2.5 rounded-full bg-zinc-950 hover:bg-zinc-900 active:scale-95 border border-zinc-800 text-zinc-100 font-medium text-sm tracking-wide transition-all shadow-lg hover:shadow-cyan-500/20 hover:border-cyan-500/50"
-        >
-          Start Scan
-        </button>
-        <button
-          onClick={handleStartDrawLines}
-          className="px-6 py-2.5 rounded-full bg-zinc-950 hover:bg-zinc-900 active:scale-95 border border-zinc-800 text-zinc-100 font-medium text-sm tracking-wide transition-all shadow-lg hover:shadow-fuchsia-500/20 hover:border-fuchsia-500/50"
-        >
-          Start Draw Lines
-        </button>
+      {/* Floating Action Controls */}
+      <div className="absolute bottom-6 left-1/2 -translate-x-1/2 flex flex-col items-center gap-3.5 z-20 pointer-events-auto bg-zinc-950/85 backdrop-blur-md border border-zinc-800 p-4 px-6 rounded-2xl shadow-2xl transition-all">
+        {/* Speed Slider */}
+        <div className="flex items-center gap-4 w-full justify-between">
+          <label htmlFor="speed-slider" className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 select-none whitespace-nowrap">
+            Draw Speed: {speed}s
+          </label>
+          <input
+            id="speed-slider"
+            type="range"
+            min="2"
+            max="40"
+            value={speed}
+            onChange={(e) => setSpeed(Number(e.target.value))}
+            className="w-36 h-1 bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-cyan-500 hover:accent-cyan-400 transition-colors"
+          />
+        </div>
+
+        {/* Action Buttons */}
+        <div className="flex gap-4">
+          <button
+            onClick={handleStartScan}
+            className="px-6 py-2 rounded-full bg-zinc-900 hover:bg-zinc-800 active:scale-95 border border-zinc-700 text-zinc-100 font-semibold text-xs tracking-wider transition-all shadow-md hover:shadow-cyan-500/10 hover:border-cyan-500/30"
+          >
+            START SCAN
+          </button>
+          <button
+            onClick={handleStartDrawLines}
+            className="px-6 py-2 rounded-full bg-zinc-900 hover:bg-zinc-800 active:scale-95 border border-zinc-700 text-zinc-100 font-semibold text-xs tracking-wider transition-all shadow-md hover:shadow-fuchsia-500/10 hover:border-fuchsia-500/30"
+          >
+            START DRAW LINES
+          </button>
+        </div>
       </div>
     </div>
   );
