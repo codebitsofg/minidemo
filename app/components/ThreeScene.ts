@@ -334,13 +334,15 @@ export class ThreeScene {
       const mx = e.clientX - rect.left;
       const my = e.clientY - rect.top;
 
-      // Intercept clicks on the 3D viewport cube
-      const gizmoSize = 140;
-      const gizmoLeft = 32;
-      const gizmoTop = 120;
-      if (mx >= gizmoLeft && mx <= gizmoLeft + gizmoSize && my >= gizmoTop && my <= gizmoTop + gizmoSize) {
-        this.handleGizmoClick(mx, my);
-        return;
+      // Intercept clicks on the 3D viewport cube (only when offer is not active)
+      if (!this.isOfferActive) {
+        const gizmoSize = 140;
+        const gizmoLeft = 32;
+        const gizmoTop = 120;
+        if (mx >= gizmoLeft && mx <= gizmoLeft + gizmoSize && my >= gizmoTop && my <= gizmoTop + gizmoSize) {
+          this.handleGizmoClick(mx, my);
+          return;
+        }
       }
 
       if (!this.dragEnabled) return;
@@ -357,8 +359,15 @@ export class ThreeScene {
       const mx = e.clientX - rect.left;
       const my = e.clientY - rect.top;
 
-      // Check hover states on the 3D viewport cube
-      this.handleGizmoHover(mx, my);
+      // Check hover states on the 3D viewport cube (only when offer is not active)
+      if (!this.isOfferActive) {
+        this.handleGizmoHover(mx, my);
+      } else if (this.hoveredZone) {
+        // Clear highlight and reset cursor if offer becomes active
+        this.hoveredZone = null;
+        this.highlightMesh.visible = false;
+        this.canvas.style.cursor = 'default';
+      }
 
       if (!this.isDragging || !this.pivot || !this.dragEnabled) return;
       const dx = e.clientX - this.prevMouse.x;
