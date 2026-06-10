@@ -311,13 +311,6 @@ export class ThreeScene {
       const elapsed = Date.now() - this.scanStartTime;
       const progress = Math.min(elapsed / this.scanDuration, 1.0);
 
-      // Rotate exactly one full circle (360 degrees) during the scan,
-      // ending precisely back at the initial 90 degrees starting angle.
-      if (this.pivot) {
-        const startAngle = 90 * (Math.PI / 180);
-        this.pivot.rotation.y = startAngle + progress * (2 * Math.PI);
-      }
-
       if (progress >= 1.0) {
         this.isScanning = false;
         // Move scanline far out of view range when finished
@@ -415,24 +408,24 @@ export class ThreeScene {
       }
     });
     this.drawBgLines = [];
-    this.lineLengths = [];
-
     const h = this.modelHeight;
     const d = this.modelDepth; // Clean depth of model, which becomes screen-space width after 90 deg rotation
 
-    // Define direction pointing straight up (bottom to top)
-    const direction = new THREE.Vector3(0, 1, 0);
+    // Define direction pointing to the right (along +Z, towards the model)
+    const direction = new THREE.Vector3(0, 0, 1);
 
-    // Quaternion to orient the cylinders along the direction vector (from default +Y to local +Y)
+    // Quaternion to orient the cylinders along the direction vector (from default +Y to +Z)
     const quaternion = new THREE.Quaternion().setFromUnitVectors(
       new THREE.Vector3(0, 1, 0),
       direction
     );
 
-    // Calculate starting Y and lengths dynamically so they all end at the same Y level
+    // Calculate starting Z and lengths dynamically so they all end at the same Z level
     const uniformColor = new THREE.Color(0x0055ff);
-    const gap = h * 0.05; // Increased gap for more padding from top
-    const endY = -h * 1.1; // Common end Y coordinate for all lines
+    const gap = h * 0.05; // Increased gap for more padding
+    const startZ = -d / 2 - gap; // Outer left reference
+    const lineLength = d / 2 + gap;
+    const endZ = startZ - lineLength; // Leftmost boundary
     
     // Thickness of the lines (made thicker for better visibility)
     const radiusBg = h * 0.005;
@@ -440,21 +433,25 @@ export class ThreeScene {
 
     this.lineLengths = [];
     const startYs: number[] = [];
+    const startZs: number[] = [];
     for (let i = 0; i < 35; i++) {
-      const currentZ = (-d / 2) + i * (d / 34);
-      const normalizedZ = currentZ / (d / 2);
-      let startY = -h * 0.18 - gap;
-      if (Math.abs(normalizedZ) < 0.38) {
-        startY = -h / 2 - gap;
+      // Distribute fully from top to bottom along Y
+      const currentY = (h / 2) - i * (h / 34);
+      startYs.push(currentY);
+      
+      // Determine left edge starting Z based on Y level (accounting for bottom overhang)
+      let lineStartZ = -d / 2 - gap; // Main body left edge
+      if (currentY < -h * 0.18) {
+        lineStartZ = -0.19 * d - gap; // Overhang left edge
       }
-      startYs.push(startY);
-      this.lineLengths.push(startY - endY);
+      startZs.push(lineStartZ);
+      this.lineLengths.push(lineStartZ - endZ);
     }
 
     for (let i = 0; i < 35; i++) {
       const targetLen = this.lineLengths[i];
-      const currentZ = (-d / 2) + i * (d / 34);
-      const offsetPos = new THREE.Vector3(0, endY, currentZ);
+      const currentY = startYs[i];
+      const offsetPos = new THREE.Vector3(0, currentY, endZ);
 
       // 1. Create Background Cylinder (low opacity background track)
       const bgGeometry = new THREE.CylinderGeometry(radiusBg, radiusBg, 1, 8);
