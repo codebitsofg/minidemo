@@ -270,7 +270,11 @@ export class ThreeScene {
                        float normalY = abs(vScanWorldNormal.y);
                        // Clamp so fully-vertical surfaces still get a visible line
                        float surfaceFactor = max(normalY, 0.08);
-                       float rawDist = abs(vScanWorldPosition.y - uScanY);
+                       // Wavy scan line: offset the center of the scan band with a sine wave
+                       // along the model's horizontal axis (Z world space) so the line has a wave shape
+                       float waveAmp = uScanRange * 0.6;
+                       float waveCenter = uScanY + sin(vScanWorldPosition.z * 9.0) * waveAmp;
+                       float rawDist = abs(vScanWorldPosition.y - waveCenter);
                        float scanDist = rawDist / surfaceFactor;
                        if (scanDist < uScanRange) {
                          float baseDistRatio = scanDist / uScanRange;
