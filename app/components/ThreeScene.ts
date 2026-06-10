@@ -44,6 +44,8 @@ export class ThreeScene {
   private targetPivotPosition = new THREE.Vector3();
   private targetPivotScale = new THREE.Vector3(1, 1, 1);
   private targetPivotRotation = new THREE.Euler(0, 90 * (Math.PI / 180), 10 * (Math.PI / 180));
+  private targetCameraPos = new THREE.Vector3();
+  private targetControlsTar = new THREE.Vector3();
 
   constructor(
     container: HTMLDivElement,
@@ -268,6 +270,8 @@ export class ThreeScene {
         this.modelRadius = radius;
         this.camera.position.set(0, 0, cameraDistance);
         this.defaultCameraPosition.set(0, 0, cameraDistance);
+        this.targetCameraPos.copy(this.defaultCameraPosition);
+        this.targetControlsTar.set(0, 0, 0);
         this.camera.lookAt(0, 0, 0);
 
         this.controls.target.set(0, 0, 0);
@@ -318,25 +322,14 @@ export class ThreeScene {
     this.controls.update();
 
     if (this.pivot) {
-      this.pivot.position.lerp(this.targetPivotPosition, 0.08);
-      this.pivot.scale.lerp(this.targetPivotScale, 0.08);
+      this.pivot.position.lerp(this.targetPivotPosition, 0.07);
+      this.pivot.scale.lerp(this.targetPivotScale, 0.07);
       const targetQuat = new THREE.Quaternion().setFromEuler(this.targetPivotRotation);
-      this.pivot.quaternion.slerp(targetQuat, 0.08);
+      this.pivot.quaternion.slerp(targetQuat, 0.07);
     }
 
-    if (!this.controls.enabled) {
-      this.camera.position.lerp(this.defaultCameraPosition, 0.08);
-      this.controls.target.lerp(new THREE.Vector3(0, 0, 0), 0.08);
-
-      if (!this.isOfferActive) {
-        const dist = this.camera.position.distanceTo(this.defaultCameraPosition);
-        if (dist < 0.05) {
-          this.camera.position.copy(this.defaultCameraPosition);
-          this.controls.target.set(0, 0, 0);
-          this.controls.enabled = true;
-        }
-      }
-    }
+    // Smoothly pan the OrbitControls target (shifts the model left/right in view)
+    this.controls.target.lerp(this.targetControlsTar, 0.07);
 
     if (this.isScanning) {
       const elapsed = Date.now() - this.scanStartTime;
@@ -442,21 +435,31 @@ export class ThreeScene {
 
   public toggleOffer(show: boolean) {
     this.isOfferActive = show;
-    if (this.pivot) {
-      if (show) {
-        this.clearLines();
-        this.controls.enabled = false;
+    if (!this.pivot) return;
 
-        // Target: move left center (e.g. -modelRadius * 1.1), make it bigger (1.6), and rotate on X and Y axis a bit
-        this.targetPivotPosition.set(-this.modelRadius * 1.1, 0, 0);
-        this.targetPivotScale.set(1.6, 1.6, 1.6);
-        this.targetPivotRotation.set(20 * (Math.PI / 180), 130 * (Math.PI / 180), 0);
-      } else {
-        // We will keep controls.enabled = false while lerping back (handled in animate loop)
-        this.targetPivotPosition.set(0, 0, 0);
-        this.targetPivotScale.set(1, 1, 1);
-        this.targetPivotRotation.set(0, 90 * (Math.PI / 180), 10 * (Math.PI / 180));
-      }
+    if (show) {
+      this.clearLines();
+      // Shift the camera target to the left so the model visually moves to the left half of the screen
+      this.targetControlsTar.set(this.modelRadius * 0.75, 0, 0);
+      // Scale up and tilt the model
+      this.targetPivotScale.set(1.6, 1.6, 1.6);
+      this.targetPivotRotation.set(20 * (Math.PI / 180), 130 * (Math.PI / 180), 0);
+      
+      // Lock OrbitControls
+      this.controls.enableRotate = false;
+      this.controls.enableZoom = false;
+      this.controls.enablePan = false;
+    } else {
+      // Reset target back to center
+      this.targetControlsTar.set(0, 0, 0);
+      // Reset scale and rotation
+      this.targetPivotScale.set(1, 1, 1);
+      this.targetPivotRotation.set(0, 90 * (Math.PI / 180), 10 * (Math.PI / 180));
+      
+      // Unlock OrbitControls
+      this.controls.enableRotate = true;
+      this.controls.enableZoom = true;
+      this.controls.enablePan = true;
     }
   }
 
