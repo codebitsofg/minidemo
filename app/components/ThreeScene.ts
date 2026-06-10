@@ -236,16 +236,18 @@ export class ThreeScene {
                     this.scanUniforms.push(uScanY);
                     this.scanTimeUniforms.push(uTime);
 
-                    // Vertex shader: pass world Y position to fragment shader
+                    // Vertex shader: pass world Y position AND world normal to fragment shader
                     shader.vertexShader = shader.vertexShader.replace(
                       '#include <common>',
                       `#include <common>
-                       varying vec3 vScanWorldPosition;`
+                       varying vec3 vScanWorldPosition;
+                       varying vec3 vScanWorldNormal;`
                     );
                     shader.vertexShader = shader.vertexShader.replace(
                       '#include <begin_vertex>',
                       `#include <begin_vertex>
-                       vScanWorldPosition = (modelMatrix * vec4(position, 1.0)).xyz;`
+                       vScanWorldPosition = (modelMatrix * vec4(position, 1.0)).xyz;
+                       vScanWorldNormal = normalize((modelMatrix * vec4(normal, 0.0)).xyz);`
                     );
 
                     // Fragment shader: mix original color with neon cyan based on proximity to uScanY
@@ -253,6 +255,7 @@ export class ThreeScene {
                       '#include <common>',
                       `#include <common>
                        varying vec3 vScanWorldPosition;
+                       varying vec3 vScanWorldNormal;
                        uniform float uScanY;
                        uniform vec3 uScanColor;
                        uniform float uScanRange;
@@ -261,9 +264,14 @@ export class ThreeScene {
                     shader.fragmentShader = shader.fragmentShader.replace(
                       '#include <dithering_fragment>',
                       `#include <dithering_fragment>
-                       // Add a static wavy shape across the model's X axis
-                       float wave = sin(vScanWorldPosition.x * 5.0) * (uScanRange * 0.45);
-                       float scanDist = abs(vScanWorldPosition.y - (uScanY + wave));
+                       // Project scan distance through surface normal so the scan line
+                       // follows the actual 3D contours of the model. On vertical surfaces
+                       // the line narrows and hugs the edge; on horizontal surfaces it spreads.
+                       float normalY = abs(vScanWorldNormal.y);
+                       // Clamp so fully-vertical surfaces still get a visible line
+                       float surfaceFactor = max(normalY, 0.08);
+                       float rawDist = abs(vScanWorldPosition.y - uScanY);
+                       float scanDist = rawDist / surfaceFactor;
                        if (scanDist < uScanRange) {
                          float baseDistRatio = scanDist / uScanRange;
                          
