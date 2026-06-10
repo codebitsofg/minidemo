@@ -63,6 +63,7 @@ export class ThreeScene {
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.0;
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
 
     // 4. Lights
     const ambientLight = new THREE.AmbientLight(0xffffff, 1.2);
@@ -124,6 +125,19 @@ export class ThreeScene {
               mats.forEach((mat) => {
                 if ('wireframe' in mat) {
                   (mat as any).wireframe = this.isWireframe;
+                }
+
+                if (mat instanceof THREE.MeshStandardMaterial) {
+                  // If there is a texture map, make sure the base color color doesn't tint it black
+                  if (mat.map) {
+                    mat.color.setHex(0xffffff);
+                  }
+                  // Standard PBR metals look pitch black without an envMap.
+                  // Adjust metalness/roughness slightly so it reflects directional lights nicely.
+                  if (mat.metalness > 0) {
+                    mat.metalness = 0.2; // Tone down metalness to show diffuse color under light
+                  }
+                  mat.roughness = Math.max(mat.roughness, 0.4); // Ensure it's not too shiny/black
                 }
               });
             }
