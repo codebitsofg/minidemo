@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import * as TWEEN from '@tweenjs/tween.js';
 
 export class ThreeScene {
   private container: HTMLDivElement;
@@ -46,6 +47,8 @@ export class ThreeScene {
   private targetPivotRotation = new THREE.Euler(0, 90 * (Math.PI / 180), 10 * (Math.PI / 180));
   private targetCameraPos = new THREE.Vector3();
   private targetControlsTar = new THREE.Vector3();
+  private tweenGroup = new TWEEN.Group();
+  private isTweeningCamera: boolean = false;
 
   constructor(
     container: HTMLDivElement,
@@ -317,19 +320,13 @@ export class ThreeScene {
     this.resizeObserver.observe(this.container);
   }
 
-  private animate = () => {
+  private animate = (time?: number) => {
     this.animationFrameId = requestAnimationFrame(this.animate);
-    this.controls.update();
-
-    if (this.pivot) {
-      this.pivot.position.lerp(this.targetPivotPosition, 0.07);
-      this.pivot.scale.lerp(this.targetPivotScale, 0.07);
-      const targetQuat = new THREE.Quaternion().setFromEuler(this.targetPivotRotation);
-      this.pivot.quaternion.slerp(targetQuat, 0.07);
+    
+    if (!this.isTweeningCamera) {
+      this.controls.update();
     }
-
-    // Smoothly pan the OrbitControls target (shifts the model left/right in view)
-    this.controls.target.lerp(this.targetControlsTar, 0.07);
+    this.tweenGroup.update(time ?? performance.now());
 
     if (this.isScanning) {
       const elapsed = Date.now() - this.scanStartTime;
@@ -437,29 +434,81 @@ export class ThreeScene {
     this.isOfferActive = show;
     if (!this.pivot) return;
 
+    this.tweenGroup.removeAll();
+    const duration = 600;
+
     if (show) {
       this.clearLines();
-      // Shift the camera target to the left so the model visually moves to the left half of the screen
-      this.targetControlsTar.set(this.modelRadius * 0.75, 0, 0);
-      // Scale up and tilt the model
-      this.targetPivotScale.set(1.6, 1.6, 1.6);
-      this.targetPivotRotation.set(20 * (Math.PI / 180), 130 * (Math.PI / 180), 0);
-      
-      // Lock OrbitControls
+
+      // Lock OrbitControls so user can't interact during offer view
       this.controls.enableRotate = false;
       this.controls.enableZoom = false;
       this.controls.enablePan = false;
+
+      // Shift the model to the left by moving it in world space
+      const t1 = new TWEEN.Tween(this.pivot.position)
+        .to({ x: -this.modelRadius * 0.75, y: 0, z: 0 }, duration)
+        .easing(TWEEN.Easing.Cubic.Out);
+      this.tweenGroup.add(t1);
+      t1.start();
+
+      // Scale up
+      const t2 = new TWEEN.Tween(this.pivot.scale)
+        .to({ x: 1.6, y: 1.6, z: 1.6 }, duration)
+        .easing(TWEEN.Easing.Cubic.Out);
+      this.tweenGroup.add(t2);
+      t2.start();
+
+      // Rotate — tween via plain proxy to correctly trigger THREE.Euler setters
+      const rotProxy = {
+        x: this.pivot.rotation.x,
+        y: this.pivot.rotation.y,
+        z: this.pivot.rotation.z,
+      };
+      const t3 = new TWEEN.Tween(rotProxy)
+        .to({ x: 20 * (Math.PI / 180), y: 130 * (Math.PI / 180), z: 0 }, duration)
+        .easing(TWEEN.Easing.Cubic.Out)
+        .onUpdate(() => {
+          this.pivot!.rotation.set(rotProxy.x, rotProxy.y, rotProxy.z);
+        });
+      this.tweenGroup.add(t3);
+      t3.start();
+
     } else {
-      // Reset target back to center
-      this.targetControlsTar.set(0, 0, 0);
-      // Reset scale and rotation
-      this.targetPivotScale.set(1, 1, 1);
-      this.targetPivotRotation.set(0, 90 * (Math.PI / 180), 10 * (Math.PI / 180));
-      
-      // Unlock OrbitControls
-      this.controls.enableRotate = true;
-      this.controls.enableZoom = true;
-      this.controls.enablePan = true;
+      // Slide model back to center
+      const t1 = new TWEEN.Tween(this.pivot.position)
+        .to({ x: 0, y: 0, z: 0 }, duration)
+        .easing(TWEEN.Easing.Cubic.Out);
+      this.tweenGroup.add(t1);
+      t1.start();
+
+      // Reset scale
+      const t2 = new TWEEN.Tween(this.pivot.scale)
+        .to({ x: 1, y: 1, z: 1 }, duration)
+        .easing(TWEEN.Easing.Cubic.Out);
+      this.tweenGroup.add(t2);
+      t2.start();
+
+      // Reset rotation via proxy
+      const rotProxy = {
+        x: this.pivot.rotation.x,
+        y: this.pivot.rotation.y,
+        z: this.pivot.rotation.z,
+      };
+      const t3 = new TWEEN.Tween(rotProxy)
+        .to({ x: 0, y: 90 * (Math.PI / 180), z: 10 * (Math.PI / 180) }, duration)
+        .easing(TWEEN.Easing.Cubic.Out)
+        .onUpdate(() => {
+          this.pivot!.rotation.set(rotProxy.x, rotProxy.y, rotProxy.z);
+        })
+        .onComplete(() => {
+          // Unlock OrbitControls
+          this.controls.enableRotate = true;
+          this.controls.enableZoom = true;
+          this.controls.enablePan = true;
+        });
+      this.tweenGroup.add(t3);
+      t3.start();
     }
   }
 
