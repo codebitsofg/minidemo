@@ -57,6 +57,7 @@ export class ThreeScene {
   }[] = [];
   private hoveredZone: any = null;
   public onGizmoClickCallback: (() => void) | null = null;
+  private gizmoOffsetInv = new THREE.Quaternion();
 
   // Mouse drag rotation
   private isDragging: boolean = false;
@@ -407,11 +408,9 @@ export class ThreeScene {
       }
     }
 
-    // Sync 3D orientation viewport cube rotation
+    // Sync 3D orientation viewport cube rotation using quaternion multiplication
     if (this.gizmoGroup && this.pivot) {
-      this.gizmoGroup.rotation.x = this.pivot.rotation.x;
-      this.gizmoGroup.rotation.y = this.pivot.rotation.y - 90 * (Math.PI / 180);
-      this.gizmoGroup.rotation.z = this.pivot.rotation.z - 10 * (Math.PI / 180);
+      this.gizmoGroup.quaternion.multiplyQuaternions(this.pivot.quaternion, this.gizmoOffsetInv);
     }
 
     if (this.isScanning) {
@@ -817,6 +816,12 @@ export class ThreeScene {
 
     const RAD = Math.PI / 180;
 
+    // Set the initial/resting rotation offset (Y=90, Z=10)
+    const qInitial = new THREE.Quaternion().setFromEuler(
+      new THREE.Euler(0, 90 * RAD, 10 * RAD)
+    );
+    this.gizmoOffsetInv.copy(qInitial).invert();
+
     const createFaceTexture = (text: string) => {
       const canvas = document.createElement('canvas');
       canvas.width = 128;
@@ -827,7 +832,7 @@ export class ThreeScene {
         ctx.fillRect(0, 0, 128, 128);
 
         ctx.strokeStyle = '#2e4a6b';
-        ctx.lineWidth = 12;
+        ctx.lineWidth = 4;
         ctx.strokeRect(0, 0, 128, 128);
 
         ctx.font = '900 28px Inter, Arial, sans-serif';
@@ -906,7 +911,7 @@ export class ThreeScene {
       name: z.name,
       localPos: new THREE.Vector3(z.pos[0], z.pos[1], z.pos[2]),
       size: new THREE.Vector3(z.size[0], z.size[1], z.size[2]),
-      targetRot: new THREE.Vector3(z.rot[0] * RAD, z.rot[1] * RAD, z.rot[2] * RAD)
+      targetRot: new THREE.Vector3(z.rot[0] * RAD, z.rot[1] * RAD, 10 * RAD)
     }));
   }
 
