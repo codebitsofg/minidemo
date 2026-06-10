@@ -420,31 +420,41 @@ export class ThreeScene {
     const h = this.modelHeight;
     const d = this.modelDepth; // Clean depth of model, which becomes screen-space width after 90 deg rotation
 
-    // Define direction pointing straight down (top to bottom)
-    const direction = new THREE.Vector3(0, -1, 0);
+    // Define direction pointing straight up (bottom to top)
+    const direction = new THREE.Vector3(0, 1, 0);
 
-    // Quaternion to orient the cylinders along the direction vector (from default +Y to local -Y)
+    // Quaternion to orient the cylinders along the direction vector (from default +Y to local +Y)
     const quaternion = new THREE.Quaternion().setFromUnitVectors(
       new THREE.Vector3(0, 1, 0),
       direction
     );
 
-    // Uniform target length of h * 0.8 and a single vibrant blue color
-    const uniformLength = h * 0.8;
+    // Calculate starting Y and lengths dynamically so they all end at the same Y level
     const uniformColor = new THREE.Color(0x0055ff);
-    this.lineLengths = [];
-    for (let i = 0; i < 40; i++) {
-      this.lineLengths.push(uniformLength);
-    }
-
+    const gap = h * 0.05; // Increased gap for more padding from top
+    const endY = -h * 1.1; // Common end Y coordinate for all lines
+    
     // Thickness of the lines (made thicker for better visibility)
     const radiusBg = h * 0.005;
     const radiusFg = h * 0.0055; // Slightly thicker to fully cover the background track without Z-fighting
 
-    for (let i = 0; i < 40; i++) {
+    this.lineLengths = [];
+    const startYs: number[] = [];
+    for (let i = 0; i < 35; i++) {
+      const currentZ = (-d / 2) + i * (d / 34);
+      const normalizedZ = currentZ / (d / 2);
+      let startY = -h * 0.18 - gap;
+      if (Math.abs(normalizedZ) < 0.38) {
+        startY = -h / 2 - gap;
+      }
+      startYs.push(startY);
+      this.lineLengths.push(startY - endY);
+    }
+
+    for (let i = 0; i < 35; i++) {
       const targetLen = this.lineLengths[i];
-      const currentZ = (-d / 2) + i * (d / 39);
-      const offsetPos = new THREE.Vector3(0, h / 2 + targetLen, currentZ);
+      const currentZ = (-d / 2) + i * (d / 34);
+      const offsetPos = new THREE.Vector3(0, endY, currentZ);
 
       // 1. Create Background Cylinder (low opacity background track)
       const bgGeometry = new THREE.CylinderGeometry(radiusBg, radiusBg, 1, 8);
