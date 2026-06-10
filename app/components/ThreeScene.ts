@@ -71,7 +71,7 @@ export class ThreeScene {
   private init() {
     // 1. Create Scene
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0xffffff); // Set scene background to solid white
+    this.scene.background = new THREE.Color(0xd8dde6); // Light blue-gray to match UI
 
     // 2. Camera Setup
     this.camera = new THREE.PerspectiveCamera(
@@ -199,7 +199,7 @@ export class ThreeScene {
                   // Inject custom scan shader modification
                   mat.onBeforeCompile = (shader) => {
                     const uScanY = { value: -999.0 };
-                    const uScanColor = { value: new THREE.Color(0x00f0ff) }; // Beautiful cyan neon line
+                    const uScanColor = { value: new THREE.Color(0x7fa8cc) }; // Steel-blue scan line
 
                     // Set scan range to exactly 4% of the model's height so it scales perfectly
                     const uScanRange = { value: modelHeight * 0.04 };
@@ -564,7 +564,7 @@ export class ThreeScene {
     );
 
     // Calculate starting Z and lengths dynamically so they all end at the same Z level
-    const uniformColor = new THREE.Color(0x0055ff);
+    const uniformColor = new THREE.Color(0x2e4a6b); // Slate-blue matching UI palette
     const gap = h * 0.05; // Increased gap for more padding
     const startZ = -d / 2 - gap; // Outer left reference
     const lineLength = d / 2 + gap;

@@ -7,6 +7,11 @@ interface ModelViewerProps {
   className?: string;
 }
 
+const SLATE = '#2e4a6b';
+const SLATE_DARK = '#243d5a';
+const SLATE_LIGHT = '#3d5e82';
+const PAGE_BG = '#d8dde6';
+
 export default function ModelViewer({ className = '' }: ModelViewerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -14,16 +19,13 @@ export default function ModelViewer({ className = '' }: ModelViewerProps) {
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [hasError, setHasError] = useState<boolean>(false);
 
-  // React-driven control states
   const [isWireframe, setIsWireframe] = useState<boolean>(false);
   const [selectedColor, setSelectedColor] = useState<string>('default');
-  const [speed, setSpeed] = useState<number>(24); // in seconds
+  const [speed, setSpeed] = useState<number>(24);
   const [isOfferActive, setIsOfferActive] = useState<boolean>(false);
 
-  // Ref to hold the ThreeScene class instance
   const sceneInstanceRef = useRef<ThreeScene | null>(null);
 
-  // Initialize ThreeScene class
   useEffect(() => {
     if (!containerRef.current || !canvasRef.current) return;
 
@@ -31,16 +33,10 @@ export default function ModelViewer({ className = '' }: ModelViewerProps) {
       containerRef.current,
       canvasRef.current,
       (progress) => {
-        if (progress >= 0) {
-          setLoadingProgress(progress);
-        } else {
-          // Increment pseudo-progress if total size is unknown
-          setLoadingProgress((prev) => Math.min(prev + 5, 95));
-        }
+        if (progress >= 0) setLoadingProgress(progress);
+        else setLoadingProgress((prev) => Math.min(prev + 5, 95));
       },
-      () => {
-        setIsLoading(false);
-      },
+      () => setIsLoading(false),
       (error) => {
         console.error('Three.js scene error:', error);
         setHasError(true);
@@ -49,13 +45,10 @@ export default function ModelViewer({ className = '' }: ModelViewerProps) {
     );
 
     sceneInstanceRef.current = sceneInstance;
-
-    // Apply the initial states
     sceneInstance.setWireframe(isWireframe);
     sceneInstance.setLightingMood(selectedColor);
     sceneInstance.setDrawLinesDuration(speed * 1000);
 
-    // Clean up Three.js WebGL context on unmount
     return () => {
       if (sceneInstanceRef.current) {
         sceneInstanceRef.current.dispose();
@@ -64,168 +57,225 @@ export default function ModelViewer({ className = '' }: ModelViewerProps) {
     };
   }, []);
 
-  // Update Three.js instance when isWireframe changes
   useEffect(() => {
-    if (sceneInstanceRef.current) {
-      sceneInstanceRef.current.setWireframe(isWireframe);
-    }
+    sceneInstanceRef.current?.setWireframe(isWireframe);
   }, [isWireframe]);
 
-  // Update Three.js instance when selectedColor (lighting mood) changes
   useEffect(() => {
-    if (sceneInstanceRef.current) {
-      sceneInstanceRef.current.setLightingMood(selectedColor);
-    }
+    sceneInstanceRef.current?.setLightingMood(selectedColor);
   }, [selectedColor]);
 
-  // Update Three.js instance when speed changes
   useEffect(() => {
-    if (sceneInstanceRef.current) {
-      sceneInstanceRef.current.setDrawLinesDuration(speed * 1000);
-    }
+    sceneInstanceRef.current?.setDrawLinesDuration(speed * 1000);
   }, [speed]);
 
-  const handleStartScan = () => {
-    if (sceneInstanceRef.current) {
-      sceneInstanceRef.current.triggerScan();
-    }
-  };
-
-  const handleStartDrawLines = () => {
-    if (sceneInstanceRef.current) {
-      sceneInstanceRef.current.triggerDrawLines();
-    }
-  };
-
+  const handleStartScan = () => sceneInstanceRef.current?.triggerScan();
+  const handleStartDrawLines = () => sceneInstanceRef.current?.triggerDrawLines();
   const handleToggleOffer = () => {
-    const nextState = !isOfferActive;
-    setIsOfferActive(nextState);
-    if (sceneInstanceRef.current) {
-      sceneInstanceRef.current.toggleOffer(nextState);
-    }
+    const next = !isOfferActive;
+    setIsOfferActive(next);
+    sceneInstanceRef.current?.toggleOffer(next);
   };
 
   return (
-    <div className={`relative w-screen h-screen overflow-hidden select-none ${className}`} ref={containerRef}>
-      {/* 3D Canvas */}
-      <canvas ref={canvasRef} className="w-full h-full block touch-none" />
-
-      {/* Floating Action Controls - translated to the left when offer is active */}
-      <div 
-        className={`absolute bottom-6 flex flex-col items-center gap-3.5 z-20 pointer-events-auto bg-zinc-950/85 backdrop-blur-md border border-zinc-800 p-4 px-6 rounded-2xl shadow-2xl transition-all duration-500 ease-out ${
-          isOfferActive ? 'left-[30%] -translate-x-1/2' : 'left-1/2 -translate-x-1/2'
-        }`}
-      >
-        {/* Speed Slider */}
-        <div className="flex items-center gap-4 w-full justify-between">
-          <label htmlFor="speed-slider" className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 select-none whitespace-nowrap">
-            Draw Speed: {speed}s
-          </label>
-          <input
-            id="speed-slider"
-            type="range"
-            min="2"
-            max="40"
-            value={speed}
-            onChange={(e) => setSpeed(Number(e.target.value))}
-            className="w-36 h-1 bg-zinc-800 rounded-lg appearance-none cursor-pointer accent-cyan-500 hover:accent-cyan-400 transition-colors"
-          />
-        </div>
-
-        {/* Action Buttons */}
-        <div className="flex gap-4">
-          <button
-            onClick={handleStartScan}
-            className="px-6 py-2 rounded-full bg-zinc-900 hover:bg-zinc-800 active:scale-95 border border-zinc-700 text-zinc-100 font-semibold text-xs tracking-wider transition-all shadow-md hover:shadow-cyan-500/10 hover:border-cyan-500/30"
-          >
-            START SCAN
-          </button>
-          <button
-            onClick={handleStartDrawLines}
-            className="px-6 py-2 rounded-full bg-zinc-900 hover:bg-zinc-800 active:scale-95 border border-zinc-700 text-zinc-100 font-semibold text-xs tracking-wider transition-all shadow-md hover:shadow-fuchsia-500/10 hover:border-fuchsia-500/30"
-          >
-            START DRAW LINES
-          </button>
-          <button
-            onClick={handleToggleOffer}
-            className={`px-6 py-2 rounded-full font-semibold text-xs tracking-wider transition-all shadow-md active:scale-95 border ${
-              isOfferActive
-                ? 'bg-emerald-600 hover:bg-emerald-500 border-emerald-400 text-white shadow-emerald-500/20'
-                : 'bg-zinc-900 hover:bg-zinc-800 border-zinc-700 text-zinc-100 hover:shadow-emerald-500/10 hover:border-emerald-500/30'
-            }`}
-          >
-            {isOfferActive ? 'HIDE OFFER' : 'SHOW OFFER'}
-          </button>
-        </div>
+    <div
+      className={`relative w-screen h-screen overflow-hidden select-none ${className}`}
+      style={{ background: PAGE_BG, fontFamily: "'Inter', 'Arial', sans-serif" }}
+    >
+      {/* 3D Canvas — fills the whole background */}
+      <div ref={containerRef} className="absolute inset-0">
+        <canvas ref={canvasRef} className="w-full h-full block touch-none" />
       </div>
 
-      {/* Right Side Sliding Offer Menu */}
-      <div 
-        className={`fixed right-0 top-0 h-full w-[420px] bg-zinc-950/90 backdrop-blur-xl border-l border-zinc-800/80 p-8 shadow-2xl transition-all duration-500 ease-out z-30 flex flex-col justify-between ${
-          isOfferActive ? 'translate-x-0 opacity-100' : 'translate-x-full opacity-0 pointer-events-none'
-        }`}
+      {/* ── Loading overlay ── */}
+      {isLoading && (
+        <div className="absolute inset-0 flex flex-col items-center justify-center z-50"
+          style={{ background: PAGE_BG }}>
+          <div
+            className="w-12 h-12 rounded-full border-4 border-transparent animate-spin mb-4"
+            style={{ borderTopColor: SLATE }}
+          />
+          <span className="text-xs font-bold uppercase tracking-widest" style={{ color: SLATE }}>
+            Loading Model{loadingProgress > 0 ? ` ${loadingProgress}%` : '…'}
+          </span>
+        </div>
+      )}
+
+      {/* ── Error overlay ── */}
+      {hasError && (
+        <div className="absolute inset-0 flex items-center justify-center z-50" style={{ background: PAGE_BG }}>
+          <span className="text-xs font-bold uppercase tracking-wider" style={{ color: SLATE }}>
+            Failed to load model.
+          </span>
+        </div>
+      )}
+
+      {/* ── TOP-LEFT header badge ── */}
+      <div
+        className="absolute top-8 left-8 z-20 px-5 py-4"
+        style={{ background: SLATE, clipPath: 'polygon(0 0, 100% 0, 100% 80%, 95% 100%, 0 100%)' }}
       >
-        <div className="flex flex-col gap-6 mt-8">
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/25 px-2.5 py-1 rounded-full uppercase tracking-wider">
-              Exclusive Offer
-            </span>
-            <span className="text-xs text-zinc-500">ID: #993-BRK</span>
-          </div>
+        <p className="text-[11px] font-black uppercase tracking-widest text-white leading-tight">
+          Our Solution<br />At a Glance
+        </p>
+      </div>
 
-          <div className="flex flex-col gap-1.5">
-            <h2 className="text-2xl font-bold text-white tracking-tight">Industrial Bracket V2</h2>
-            <p className="text-xs text-zinc-400 leading-relaxed">
-              Milled from high-tensile aircraft-grade aluminum, optimized for heavy-load industrial machinery operations with corrosion-resistant treatment.
-            </p>
-          </div>
+      {/* ── Offer slide-in panel (right side) ── */}
+      <div
+        className="fixed right-0 top-0 h-full w-[380px] shadow-2xl z-30 flex flex-col transition-transform duration-500 ease-out"
+        style={{
+          background: '#f0f3f7',
+          borderLeft: `3px solid ${SLATE}`,
+          transform: isOfferActive ? 'translateX(0)' : 'translateX(100%)',
+        }}
+      >
+        {/* Panel header */}
+        <div className="px-7 py-6" style={{ background: SLATE }}>
+          <span className="text-[10px] font-black uppercase tracking-[0.2em] text-white/60">Angebot</span>
+          <h2 className="text-lg font-black uppercase tracking-wider text-white mt-1">Industrial Bracket V2</h2>
+          <span className="text-[10px] text-white/50 mt-0.5 block">ID: #993-BRK</span>
+        </div>
 
-          <hr className="border-zinc-800" />
-
-          {/* Pricing */}
+        <div className="flex flex-col gap-5 px-7 py-6 flex-1 overflow-y-auto">
+          {/* Price */}
           <div className="flex flex-col gap-1">
-            <span className="text-xs text-zinc-500 uppercase font-bold tracking-wider">Starting Price</span>
-            <div className="flex items-baseline gap-2.5">
-              <span className="text-3xl font-extrabold text-white">$1,249.00</span>
-              <span className="text-xs text-emerald-400 font-semibold bg-emerald-400/5 px-2 py-0.5 rounded">-15% Bulk Disc.</span>
+            <span className="text-[10px] font-black uppercase tracking-widest" style={{ color: SLATE }}>
+              Starting Price
+            </span>
+            <div className="flex items-baseline gap-2 mt-1">
+              <span className="text-3xl font-black" style={{ color: SLATE_DARK }}>$1,249.00</span>
+              <span
+                className="text-[10px] font-bold uppercase px-2 py-0.5 rounded"
+                style={{ background: `${SLATE}22`, color: SLATE }}
+              >
+                −15% Bulk
+              </span>
             </div>
-            <span className="text-[10px] text-zinc-500 mt-1">Est. delivery: 3-5 business days. Ships worldwide.</span>
+            <span className="text-[10px] text-slate-400 mt-1">
+              Est. delivery: 3–5 business days. Ships worldwide.
+            </span>
           </div>
 
-          <hr className="border-zinc-800" />
+          <div style={{ height: 1, background: `${SLATE}22` }} />
 
-          {/* Specs List */}
+          {/* Specs */}
           <div className="flex flex-col gap-3">
-            <span className="text-xs text-zinc-400 font-bold uppercase tracking-wider">Product Specifications</span>
-            <ul className="flex flex-col gap-2">
+            <span className="text-[10px] font-black uppercase tracking-widest" style={{ color: SLATE }}>
+              Product Specifications
+            </span>
+            <ul className="flex flex-col gap-1.5">
               {[
                 { label: 'Tensile Strength', value: '450 MPa' },
                 { label: 'Material Grade', value: 'Al-7075-T6' },
                 { label: 'Finish', value: 'Anodized Black matte' },
-                { label: 'Weight', value: '1.45 kg' }
-              ].map((spec, index) => (
-                <li key={index} className="flex justify-between items-center text-xs bg-zinc-900/40 p-2 px-3 rounded-lg border border-zinc-800/40">
-                  <span className="text-zinc-500">{spec.label}</span>
-                  <span className="text-zinc-300 font-semibold">{spec.value}</span>
+                { label: 'Weight', value: '1.45 kg' },
+              ].map((spec, i) => (
+                <li
+                  key={i}
+                  className="flex justify-between items-center text-[11px] px-3 py-2 rounded"
+                  style={{ background: `${SLATE}0f` }}
+                >
+                  <span className="text-slate-500">{spec.label}</span>
+                  <span className="font-bold" style={{ color: SLATE_DARK }}>{spec.value}</span>
                 </li>
               ))}
             </ul>
           </div>
+
+          <div style={{ height: 1, background: `${SLATE}22` }} />
+
+          {/* Draw speed */}
+          <div className="flex flex-col gap-2">
+            <div className="flex justify-between items-center">
+              <span className="text-[10px] font-black uppercase tracking-widest" style={{ color: SLATE }}>
+                Draw Speed
+              </span>
+              <span className="text-[10px] font-bold" style={{ color: SLATE }}>{speed}s</span>
+            </div>
+            <input
+              type="range" min="2" max="40" value={speed}
+              onChange={(e) => setSpeed(Number(e.target.value))}
+              className="w-full h-1 rounded-full appearance-none cursor-pointer"
+              style={{ accentColor: SLATE }}
+            />
+          </div>
         </div>
 
-        {/* CTA Buttons */}
-        <div className="flex flex-col gap-3 mb-4">
-          <button 
-            onClick={() => alert('Callback Request Sent! Our engineers will contact you shortly.')}
-            className="w-full py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.98] text-zinc-950 font-bold text-xs uppercase tracking-wider transition-all shadow-lg shadow-emerald-500/20"
+        {/* CTA buttons */}
+        <div className="flex flex-col gap-2 px-7 py-6" style={{ borderTop: `1px solid ${SLATE}22` }}>
+          <button
+            onClick={() => alert('Callback request sent! Our engineers will contact you shortly.')}
+            className="w-full py-3 rounded text-[11px] font-black uppercase tracking-widest text-white transition-all active:scale-[0.98]"
+            style={{ background: SLATE }}
+            onMouseEnter={(e) => (e.currentTarget.style.background = SLATE_LIGHT)}
+            onMouseLeave={(e) => (e.currentTarget.style.background = SLATE)}
           >
             Request Callback
           </button>
-          <button 
-            onClick={() => alert('Downloading Technical Drawings & 3D CAD File...')}
-            className="w-full py-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 active:scale-[0.98] border border-zinc-800 hover:border-zinc-700 text-zinc-200 font-bold text-xs uppercase tracking-wider transition-all"
+          <button
+            onClick={() => alert('Downloading 3D CAD specs…')}
+            className="w-full py-3 rounded text-[11px] font-black uppercase tracking-widest transition-all active:scale-[0.98]"
+            style={{ background: 'transparent', border: `2px solid ${SLATE}`, color: SLATE }}
+            onMouseEnter={(e) => { e.currentTarget.style.background = `${SLATE}11`; }}
+            onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; }}
           >
             Download 3D CAD Specs
+          </button>
+        </div>
+      </div>
+
+      {/* ── Bottom control bar ── */}
+      <div
+        className="absolute bottom-6 z-20 flex flex-col gap-3 px-6 py-4 rounded transition-all duration-500"
+        style={{
+          left: isOfferActive ? '30%' : '50%',
+          transform: 'translateX(-50%)',
+          background: 'rgba(46,74,107,0.92)',
+          backdropFilter: 'blur(12px)',
+          border: `1px solid ${SLATE_LIGHT}`,
+          minWidth: 340,
+        }}
+      >
+        <div className="flex items-center justify-between gap-6">
+          <label className="text-[9px] font-black uppercase tracking-widest text-white/50 whitespace-nowrap">
+            Draw Speed: {speed}s
+          </label>
+          <input
+            type="range" min="2" max="40" value={speed}
+            onChange={(e) => setSpeed(Number(e.target.value))}
+            className="flex-1 h-[2px] rounded-full appearance-none cursor-pointer"
+            style={{ accentColor: '#7fa8cc' }}
+          />
+        </div>
+
+        <div className="flex gap-2 justify-center">
+          {[
+            { label: 'Start Scan', fn: handleStartScan },
+            { label: 'Draw Lines', fn: handleStartDrawLines },
+          ].map(({ label, fn }) => (
+            <button
+              key={label}
+              onClick={fn}
+              className="px-5 py-2 rounded text-[10px] font-black uppercase tracking-widest text-white/80 transition-all active:scale-95"
+              style={{ background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.12)' }}
+              onMouseEnter={(e) => (e.currentTarget.style.background = 'rgba(255,255,255,0.14)')}
+              onMouseLeave={(e) => (e.currentTarget.style.background = 'rgba(255,255,255,0.08)')}
+            >
+              {label}
+            </button>
+          ))}
+
+          <button
+            onClick={handleToggleOffer}
+            className="px-5 py-2 rounded text-[10px] font-black uppercase tracking-widest text-white transition-all active:scale-95"
+            style={{
+              background: isOfferActive ? 'rgba(255,255,255,0.18)' : SLATE_LIGHT,
+              border: `1px solid ${isOfferActive ? 'rgba(255,255,255,0.25)' : SLATE_LIGHT}`,
+            }}
+            onMouseEnter={(e) => (e.currentTarget.style.opacity = '0.85')}
+            onMouseLeave={(e) => (e.currentTarget.style.opacity = '1')}
+          >
+            {isOfferActive ? '← Hide Offer' : 'Show Offer →'}
           </button>
         </div>
       </div>
