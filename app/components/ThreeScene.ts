@@ -19,6 +19,16 @@ export class ThreeScene {
   private scanStartTime: number = 0;
   private scanDuration: number = 2500; // 2.5 seconds
   private modelHeight: number = 0;
+  private modelWidth: number = 0;
+  private modelDepth: number = 0;
+
+  // Drawing lines properties
+  private drawLines: THREE.Mesh[] = [];
+  private lineLengths: number[] = [];
+  private isDrawingLines: boolean = false;
+  private drawLinesStartTime: number = 0;
+  private drawLinesDuration: number = 2000; // 2 seconds
+  private lineTargets: THREE.Vector3[] = [];
 
   private animationFrameId: number | null = null;
   private resizeObserver: ResizeObserver | null = null;
@@ -255,6 +265,8 @@ export class ThreeScene {
 
         // Start scanning animation
         this.modelHeight = size.y;
+        this.modelWidth = size.x;
+        this.modelDepth = size.z;
         this.scanStartTime = Date.now();
         this.isScanning = true;
 
@@ -321,10 +333,101 @@ export class ThreeScene {
       }
     }
 
+    if (this.isDrawingLines && this.drawLines.length > 0) {
+      const elapsed = Date.now() - this.drawLinesStartTime;
+      const progress = Math.min(elapsed / this.drawLinesDuration, 1.0);
+
+      // Scale each cylinder to its target length based on progress
+      this.drawLines.forEach((cylinder, i) => {
+        const targetLen = this.lineLengths[i];
+        cylinder.scale.set(1, progress * targetLen, 1);
+      });
+
+      if (progress >= 1.0) {
+        this.isDrawingLines = false;
+      }
+    }
+
     this.renderer.render(this.scene, this.camera);
   };
 
   // Public handlers to modify ThreeScene state from React UI
+
+  public triggerScan() {
+    if (this.isScanning || !this.modelHeight) return;
+    this.scanStartTime = Date.now();
+    this.isScanning = true;
+  }
+
+  public triggerDrawLines() {
+    if (this.isDrawingLines || !this.pivot || !this.model) return;
+
+    // Clear previous lines from pivot
+    this.drawLines.forEach((cylinder) => {
+      if (this.pivot) this.pivot.remove(cylinder);
+      cylinder.geometry.dispose();
+      if (Array.isArray(cylinder.material)) {
+        cylinder.material.forEach((m) => m.dispose());
+      } else {
+        cylinder.material.dispose();
+      }
+    });
+    this.drawLines = [];
+    this.lineLengths = [];
+
+    const h = this.modelHeight;
+    const d = this.modelDepth; // Clean depth of model, which becomes screen-space width after 90 deg rotation
+    
+    // Define direction pointing straight up (90 degrees vertically)
+    const direction = new THREE.Vector3(0, 1, 0);
+
+    // Generate 10 target lengths (based on model height) and blue gradient colors
+    this.lineLengths = [];
+    const colors: THREE.Color[] = [];
+    for (let i = 0; i < 10; i++) {
+      // Nice alternating/dynamic pattern: length waves between 0.5h and 0.9h
+      const lengthFactor = 0.5 + 0.4 * Math.abs(Math.sin((i / 9) * Math.PI * 1.5));
+      this.lineLengths.push(h * lengthFactor);
+
+      // Gradient color: Cyan-blue (HSL 0.53) at left to Deep royal blue (HSL 0.63) at right
+      const hue = 0.53 + 0.10 * (i / 9);
+      colors.push(new THREE.Color().setHSL(hue, 1.0, 0.5));
+    }
+
+    // Cylinder default orientation is already up (+Y), so no rotation is needed
+    // Thickness of the bold lines (cylinders)
+    const radius = h * 0.008;
+
+    for (let i = 0; i < 10; i++) {
+      // Create a cylinder geometry of unit height 1
+      const geometry = new THREE.CylinderGeometry(radius, radius, 1, 8);
+      // Shift geometry translation so the base origin sits at (0, 0, 0)
+      geometry.translate(0, 0.5, 0);
+
+      const material = new THREE.MeshBasicMaterial({
+        color: colors[i],
+        transparent: true,
+        opacity: 0.9
+      });
+
+      const cylinder = new THREE.Mesh(geometry, material);
+
+      // Offset position: start at the top of the model (h / 2)
+      // Distribute Z coordinates (screen-space X) evenly from left (-d / 2) to right (d / 2)
+      const currentZ = (-d / 2) + i * (d / 9);
+      const offsetPos = new THREE.Vector3(0, h / 2, currentZ);
+      cylinder.position.copy(offsetPos);
+
+      // Start with scale Y = 0 (zero length)
+      cylinder.scale.set(1, 0, 1);
+
+      this.pivot.add(cylinder);
+      this.drawLines.push(cylinder);
+    }
+
+    this.drawLinesStartTime = Date.now();
+    this.isDrawingLines = true;
+  }
 
   public setWireframe(enabled: boolean) {
     this.isWireframe = enabled;
@@ -371,6 +474,17 @@ export class ThreeScene {
     }
 
     this.controls.dispose();
+
+    // Dispose drawn lines
+    this.drawLines.forEach((line) => {
+      line.geometry.dispose();
+      if (Array.isArray(line.material)) {
+        line.material.forEach((m) => m.dispose());
+      } else {
+        line.material.dispose();
+      }
+    });
+    this.drawLines = [];
 
     if (this.model) {
       this.model.traverse((child) => {

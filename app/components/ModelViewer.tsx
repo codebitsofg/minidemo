@@ -75,10 +75,38 @@ export default function ModelViewer({ className = '' }: ModelViewerProps) {
     }
   }, [selectedColor]);
 
+  const handleStartScan = () => {
+    if (sceneInstanceRef.current) {
+      sceneInstanceRef.current.triggerScan();
+    }
+  };
+
+  const handleStartDrawLines = () => {
+    if (sceneInstanceRef.current) {
+      sceneInstanceRef.current.triggerDrawLines();
+    }
+  };
+
   return (
     <div className={`relative w-full h-full select-none ${className}`} ref={containerRef}>
       {/* 3D Canvas */}
       <canvas ref={canvasRef} className="w-full h-full block touch-none" />
+
+      {/* Floating Action Buttons */}
+      <div className="absolute bottom-6 left-1/2 -translate-x-1/2 flex gap-4 z-20 pointer-events-auto">
+        <button
+          onClick={handleStartScan}
+          className="px-6 py-2.5 rounded-full bg-zinc-950 hover:bg-zinc-900 active:scale-95 border border-zinc-800 text-zinc-100 font-medium text-sm tracking-wide transition-all shadow-lg hover:shadow-cyan-500/20 hover:border-cyan-500/50"
+        >
+          Start Scan
+        </button>
+        <button
+          onClick={handleStartDrawLines}
+          className="px-6 py-2.5 rounded-full bg-zinc-950 hover:bg-zinc-900 active:scale-95 border border-zinc-800 text-zinc-100 font-medium text-sm tracking-wide transition-all shadow-lg hover:shadow-fuchsia-500/20 hover:border-fuchsia-500/50"
+        >
+          Start Draw Lines
+        </button>
+      </div>
     </div>
   );
 }
