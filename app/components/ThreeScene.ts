@@ -261,18 +261,14 @@ export class ThreeScene {
                     shader.fragmentShader = shader.fragmentShader.replace(
                       '#include <dithering_fragment>',
                       `#include <dithering_fragment>
-                       // Add a wavy ripple effect that travels across the model's X and Z axes
-                       float wave = sin(vScanWorldPosition.x * 6.0 + uTime * 8.0) * cos(vScanWorldPosition.z * 6.0 + uTime * 4.0) * (uScanRange * 0.45);
+                       // Add a static wavy shape across the model's X axis
+                       float wave = sin(vScanWorldPosition.x * 5.0) * (uScanRange * 0.45);
                        float scanDist = abs(vScanWorldPosition.y - (uScanY + wave));
                        if (scanDist < uScanRange) {
                          float baseDistRatio = scanDist / uScanRange;
                          
-                         // Pulses and shimmers for a lively tech feel
-                         float pulse = 1.0 + 0.15 * sin(uTime * 15.0);
-                         float shimmer = 1.0 + 0.08 * sin(vScanWorldPosition.y * 150.0 + uTime * 30.0);
-                         
                          // Wide soft outer glow
-                         float outerGlow = pow(1.0 - baseDistRatio, 2.5) * pulse * shimmer;
+                         float outerGlow = pow(1.0 - baseDistRatio, 2.5);
                          
                          // Bright, white-hot laser core at the center line
                          float coreRange = uScanRange * 0.15;
