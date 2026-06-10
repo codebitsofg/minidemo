@@ -12,7 +12,6 @@ export class ThreeScene {
   private dirLight!: THREE.DirectionalLight;
   private rimLight!: THREE.PointLight;
   private scanUniforms: { value: number }[] = [];
-  private scanUniforms2: { value: number }[] = [];
   private scanTimeUniforms: { value: number }[] = [];
   private model: THREE.Group | null = null;
   private pivot: THREE.Group | null = null;
@@ -160,7 +159,6 @@ export class ThreeScene {
         this.model = gltf.scene;
 
         this.scanUniforms = [];
-        this.scanUniforms2 = [];
         this.scanTimeUniforms = [];
 
         // 1. First compute bounding box and size to know the scale of the model
@@ -193,7 +191,6 @@ export class ThreeScene {
         this.scene.updateMatrixWorld(true);
 
         this.scanUniforms = [];
-        this.scanUniforms2 = [];
         this.scanTimeUniforms = [];
 
         // 2. Traverse meshes to apply materials, shadows, and custom scan shaders
@@ -225,7 +222,6 @@ export class ThreeScene {
                   // Inject custom scan shader modification
                   mat.onBeforeCompile = (shader) => {
                     const uScanY = { value: -999.0 };
-                    const uScanY2 = { value: -999.0 };
                     const uScanColor = { value: new THREE.Color(0x00f0ff) }; // Neon cyan scan line
                     const uTime = { value: 0.0 };
 
@@ -233,13 +229,11 @@ export class ThreeScene {
                     const uScanRange = { value: modelHeight * 0.24 };
 
                     shader.uniforms.uScanY = uScanY;
-                    shader.uniforms.uScanY2 = uScanY2;
                     shader.uniforms.uScanColor = uScanColor;
                     shader.uniforms.uScanRange = uScanRange;
                     shader.uniforms.uTime = uTime;
 
                     this.scanUniforms.push(uScanY);
-                    this.scanUniforms2.push(uScanY2);
                     this.scanTimeUniforms.push(uTime);
 
                     // Vertex shader: pass world Y position AND world normal to fragment shader
@@ -263,7 +257,6 @@ export class ThreeScene {
                        varying vec3 vScanWorldPosition;
                        varying vec3 vScanWorldNormal;
                        uniform float uScanY;
-                       uniform float uScanY2;
                        uniform vec3 uScanColor;
                        uniform float uScanRange;
                        uniform float uTime;`
@@ -271,27 +264,19 @@ export class ThreeScene {
                     shader.fragmentShader = shader.fragmentShader.replace(
                       '#include <dithering_fragment>',
                       `#include <dithering_fragment>
-                       // Liquid organic wave: multiple overlapping sine/cosine waves animated with time
-                       float waveAmp = uScanRange * 0.55;
-                       float waveOffset = sin(vScanWorldPosition.x * 4.2 + uTime * 1.6) * waveAmp * 0.55
-                                        + sin(vScanWorldPosition.x * 9.5 + uTime * 2.8) * waveAmp * 0.28
-                                        + cos(vScanWorldPosition.x * 6.1 + uTime * 2.1) * waveAmp * 0.17;
-                       
-                       // Two lines: top sweeps down, bottom sweeps up, both meet at center
-                       float waveCenter1 = uScanY  + waveOffset;
-                       float waveCenter2 = uScanY2 - waveOffset; // mirror wave for bottom line
-                       float dist1 = abs(vScanWorldPosition.y - waveCenter1);
-                       float dist2 = abs(vScanWorldPosition.y - waveCenter2);
-                       float scanDist = min(dist1, dist2);
-                       
+                       // Wave-shaped scan line: the center of the glow band follows a
+                       // sine wave along the horizontal world X axis (left-right in view),
+                       // so the line itself has a sinusoidal shape as it sweeps down.
+                       float waveAmp = uScanRange * 0.7;
+                       float waveCenter = uScanY + sin(vScanWorldPosition.x * 7.0) * waveAmp;
+                       float scanDist = abs(vScanWorldPosition.y - waveCenter);
                        if (scanDist < uScanRange) {
                          float baseDistRatio = scanDist / uScanRange;
                          
-                         // Soft outer glow with slight pulse
-                         float pulse = 1.0 + 0.1 * sin(uTime * 12.0);
-                         float outerGlow = pow(1.0 - baseDistRatio, 2.5) * pulse;
+                         // Wide soft outer glow
+                         float outerGlow = pow(1.0 - baseDistRatio, 2.5);
                          
-                         // Bright white-hot laser core
+                         // Bright, white-hot laser core at the center line
                          float coreRange = uScanRange * 0.12;
                          float coreGlow = 0.0;
                          if (scanDist < coreRange) {
@@ -478,16 +463,18 @@ export class ThreeScene {
 
       if (progress >= 1.0) {
         this.isScanning = false;
-        // Move both scanlines far out of view range when finished
-        this.scanUniforms.forEach((u) => { u.value = -999.0; });
-        this.scanUniforms2.forEach((u) => { u.value = -999.0; });
+        // Move scanline far out of view range when finished
+        this.scanUniforms.forEach((u) => {
+          u.value = -999.0;
+        });
       } else {
-        // Two lines converging from top and bottom to center
-        const halfHeight = this.modelHeight * 0.6;
-        const scanY1 =  halfHeight * (1.0 - progress); // top line sweeps down to 0
-        const scanY2 = -halfHeight * (1.0 - progress); // bottom line sweeps up to 0
-        this.scanUniforms.forEach((u) => { u.value = scanY1; });
-        this.scanUniforms2.forEach((u) => { u.value = scanY2; });
+        // Scan starts from top (+height/2) and sweeps to bottom (-height/2)
+        // Add extra buffer on either side so the line sweeps fully into/out of view
+        const range = this.modelHeight * 1.5;
+        const currentY = (range / 2) - progress * range;
+        this.scanUniforms.forEach((u) => {
+          u.value = currentY;
+        });
       }
     }
 
