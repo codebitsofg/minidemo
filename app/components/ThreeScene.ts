@@ -710,8 +710,8 @@ export class ThreeScene {
     const endZ = startZ - lineLength; // Leftmost boundary
 
     // Thickness of the lines (made thicker for better visibility)
-    const radiusBg = h * 0.005;
-    const radiusFg = h * 0.0055; // Slightly thicker to fully cover the background track without Z-fighting
+    const radiusBg = h * 0.008;
+    const radiusFg = h * 0.0088; // Slightly thicker to fully cover the background track without Z-fighting
 
     this.lineLengths = [];
     const startYs: number[] = [];
