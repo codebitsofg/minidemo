@@ -192,7 +192,7 @@ export class ThreeScene {
                   mat.onBeforeCompile = (shader) => {
                     const uScanY = { value: -999.0 };
                     const uScanColor = { value: new THREE.Color(0x00f0ff) }; // Beautiful cyan neon line
-                    
+
                     // Set scan range to exactly 4% of the model's height so it scales perfectly
                     const uScanRange = { value: modelHeight * 0.04 };
 
@@ -339,29 +339,36 @@ export class ThreeScene {
       const elapsed = Date.now() - this.drawLinesStartTime;
       const progress = Math.min(elapsed / this.drawLinesDuration, 1.0);
 
-      // Scale each cylinder to its target length sequentially based on progress
+      // Scale each cylinder to its target length sequentially with overlap for continuity
+      const numLines = this.drawLines.length;
+      const overlap = 0.1; // 20% overlap (starts when the previous line is 80% completed)
+      const lineDurationFraction = 1.0 / ((numLines - 1) * (1.0 - overlap) + 1.0);
+      const step = lineDurationFraction * (1.0 - overlap);
+
       this.drawLines.forEach((cylinder, i) => {
         const targetLen = this.lineLengths[i];
-        const numLines = this.drawLines.length;
-        const segmentStart = i / numLines;
-        const segmentEnd = (i + 1) / numLines;
+        const segmentStart = i * step;
+        const segmentEnd = segmentStart + lineDurationFraction;
         const material = cylinder.material as THREE.ShaderMaterial;
 
         if (progress < segmentStart) {
           cylinder.scale.set(1, 0, 1);
-          if (material.uniforms && material.uniforms.uGlowIntensity) {
-            material.uniforms.uGlowIntensity.value = 0.0;
+          if (material.uniforms) {
+            if (material.uniforms.uGlowIntensity) material.uniforms.uGlowIntensity.value = 0.0;
+            if (material.uniforms.uProgress) material.uniforms.uProgress.value = 0.0;
           }
         } else if (progress > segmentEnd) {
           cylinder.scale.set(1, targetLen, 1);
-          if (material.uniforms && material.uniforms.uGlowIntensity) {
-            material.uniforms.uGlowIntensity.value = 0.0; // Glow goes away when completed
+          if (material.uniforms) {
+            if (material.uniforms.uGlowIntensity) material.uniforms.uGlowIntensity.value = 0.0; // Glow goes away when completed
+            if (material.uniforms.uProgress) material.uniforms.uProgress.value = 1.0;
           }
         } else {
           const localProgress = (progress - segmentStart) / (segmentEnd - segmentStart);
           cylinder.scale.set(1, localProgress * targetLen, 1);
-          if (material.uniforms && material.uniforms.uGlowIntensity) {
-            material.uniforms.uGlowIntensity.value = 1.0; // Glow active during drawing progress
+          if (material.uniforms) {
+            if (material.uniforms.uGlowIntensity) material.uniforms.uGlowIntensity.value = 1.0; // Glow active during drawing progress
+            if (material.uniforms.uProgress) material.uniforms.uProgress.value = localProgress;
           }
         }
       });
@@ -412,7 +419,7 @@ export class ThreeScene {
 
     const h = this.modelHeight;
     const d = this.modelDepth; // Clean depth of model, which becomes screen-space width after 90 deg rotation
-    
+
     // Define direction pointing straight down (top to bottom)
     const direction = new THREE.Vector3(0, -1, 0);
 
@@ -430,9 +437,9 @@ export class ThreeScene {
       this.lineLengths.push(uniformLength);
     }
 
-    // Thickness of the lines (even thinner since we have 40 lines)
-    const radiusBg = h * 0.002;
-    const radiusFg = h * 0.0022; // Slightly thicker to fully cover the background track without Z-fighting
+    // Thickness of the lines (made thicker for better visibility)
+    const radiusBg = h * 0.005;
+    const radiusFg = h * 0.0055; // Slightly thicker to fully cover the background track without Z-fighting
 
     for (let i = 0; i < 40; i++) {
       const targetLen = this.lineLengths[i];
@@ -461,7 +468,8 @@ export class ThreeScene {
         uniforms: {
           uColor: { value: uniformColor },
           uGlowColor: { value: new THREE.Color(0x88ddff) },
-          uGlowIntensity: { value: 0.0 }
+          uGlowIntensity: { value: 0.0 },
+          uProgress: { value: 0.0 }
         },
         vertexShader: `
           varying float vY;
@@ -474,10 +482,13 @@ export class ThreeScene {
           uniform vec3 uColor;
           uniform vec3 uGlowColor;
           uniform float uGlowIntensity;
+          uniform float uProgress;
           varying float vY;
           void main() {
-            // Smoothly interpolate to glowing cyan-white over the top 35% of the line, scaled by intensity
-            float glowFactor = smoothstep(0.65, 1.0, vY) * uGlowIntensity;
+            // Glow width is 35% of the total line length
+            float glowWidth = 0.35;
+            float distFromTip = (1.0 - vY) * uProgress;
+            float glowFactor = smoothstep(glowWidth, 0.0, distFromTip) * uGlowIntensity;
             vec3 finalColor = mix(uColor, uGlowColor * 1.8, glowFactor);
             float alpha = mix(0.95, 1.0, glowFactor);
             gl_FragColor = vec4(finalColor, alpha);
@@ -498,7 +509,15 @@ export class ThreeScene {
   }
 
   public setDrawLinesDuration(duration: number) {
-    this.drawLinesDuration = duration;
+    if (this.isDrawingLines && this.drawLinesStartTime > 0) {
+      const elapsed = Date.now() - this.drawLinesStartTime;
+      const progress = Math.min(elapsed / this.drawLinesDuration, 1.0);
+      this.drawLinesDuration = duration;
+      // Adjust start time so the current progress is preserved
+      this.drawLinesStartTime = Date.now() - (progress * duration);
+    } else {
+      this.drawLinesDuration = duration;
+    }
   }
 
   public setWireframe(enabled: boolean) {
