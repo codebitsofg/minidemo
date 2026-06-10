@@ -12,8 +12,13 @@ export class ThreeScene {
   private controls!: OrbitControls;
   private dirLight!: THREE.DirectionalLight;
   private rimLight!: THREE.PointLight;
+  private scanUniforms: { value: number }[] = [];
   private model: THREE.Group | null = null;
   private pivot: THREE.Group | null = null;
+  private isScanning: boolean = false;
+  private scanStartTime: number = 0;
+  private scanDuration: number = 2500; // 2.5 seconds
+  private modelHeight: number = 0;
 
   private animationFrameId: number | null = null;
   private resizeObserver: ResizeObserver | null = null;
@@ -99,7 +104,6 @@ export class ThreeScene {
     this.controls.maxPolarAngle = Math.PI / 1.8;
     this.controls.minDistance = 0.5;
     this.controls.maxDistance = 50;
-
   }
 
   private loadModel(
@@ -113,7 +117,40 @@ export class ThreeScene {
       (gltf) => {
         this.model = gltf.scene;
 
-        // Traverse to enable shadows and apply initial wireframe state
+        this.scanUniforms = [];
+
+        // 1. First compute bounding box and size to know the scale of the model
+        const tempScene = new THREE.Scene();
+        tempScene.add(this.model);
+        tempScene.updateMatrixWorld(true);
+
+        // Refresh aspect in case the container was resized while the model loaded
+        const w = this.container.clientWidth || 1;
+        const h = this.container.clientHeight || 1;
+        this.camera.aspect = w / h;
+        this.camera.updateProjectionMatrix();
+
+        const box = new THREE.Box3().setFromObject(this.model);
+        const center = box.getCenter(new THREE.Vector3());
+        const size = box.getSize(new THREE.Vector3());
+        const modelHeight = size.y;
+
+        // Wrap the model in a pivot group. Moving the model inside the pivot
+        // by -center means the pivot's origin IS the model's bounding-box center.
+        this.pivot = new THREE.Group();
+        this.model.position.sub(center);
+        this.pivot.add(this.model);
+
+        // Rotate the model horizontally by 90 degrees (in radians)
+        this.pivot.rotation.y = 90 * (Math.PI / 180);
+        this.pivot.rotation.z = 10 * (Math.PI / 180);
+
+        this.scene.add(this.pivot);
+        this.scene.updateMatrixWorld(true);
+
+        this.scanUniforms = [];
+
+        // 2. Traverse meshes to apply materials, shadows, and custom scan shaders
         this.model.traverse((child) => {
           if ((child as THREE.Mesh).isMesh) {
             const mesh = child as THREE.Mesh;
@@ -138,36 +175,58 @@ export class ThreeScene {
                     mat.metalness = 0.2; // Tone down metalness to show diffuse color under light
                   }
                   mat.roughness = Math.max(mat.roughness, 0.4); // Ensure it's not too shiny/black
+
+                  // Inject custom scan shader modification
+                  mat.onBeforeCompile = (shader) => {
+                    const uScanY = { value: -999.0 };
+                    const uScanColor = { value: new THREE.Color(0x00f0ff) }; // Beautiful cyan neon line
+                    
+                    // Set scan range to exactly 4% of the model's height so it scales perfectly
+                    const uScanRange = { value: modelHeight * 0.04 };
+
+                    shader.uniforms.uScanY = uScanY;
+                    shader.uniforms.uScanColor = uScanColor;
+                    shader.uniforms.uScanRange = uScanRange;
+
+                    this.scanUniforms.push(uScanY);
+
+                    // Vertex shader: pass world Y position to fragment shader
+                    shader.vertexShader = shader.vertexShader.replace(
+                      '#include <common>',
+                      `#include <common>
+                       varying vec3 vScanWorldPosition;`
+                    );
+                    shader.vertexShader = shader.vertexShader.replace(
+                      '#include <begin_vertex>',
+                      `#include <begin_vertex>
+                       vScanWorldPosition = (modelMatrix * vec4(position, 1.0)).xyz;`
+                    );
+
+                    // Fragment shader: mix original color with neon cyan based on proximity to uScanY
+                    shader.fragmentShader = shader.fragmentShader.replace(
+                      '#include <common>',
+                      `#include <common>
+                       varying vec3 vScanWorldPosition;
+                       uniform float uScanY;
+                       uniform vec3 uScanColor;
+                       uniform float uScanRange;`
+                    );
+                    shader.fragmentShader = shader.fragmentShader.replace(
+                      '#include <dithering_fragment>',
+                      `#include <dithering_fragment>
+                       float scanDist = abs(vScanWorldPosition.y - uScanY);
+                       if (scanDist < uScanRange) {
+                         float scanIntensity = 1.0 - (scanDist / uScanRange);
+                         scanIntensity = pow(scanIntensity, 2.0); // sharp laser peak
+                         gl_FragColor.rgb = mix(gl_FragColor.rgb, uScanColor, scanIntensity * 0.95);
+                       }`
+                    );
+                  };
                 }
               });
             }
           }
         });
-
-        // Use a temporary scene attachment to evaluate world matrices,
-        // then compute the bounding box to find the true center.
-        const tempScene = new THREE.Scene();
-        tempScene.add(this.model);
-        tempScene.updateMatrixWorld(true);
-
-        // Refresh aspect in case the container was resized while the model loaded
-        const w = this.container.clientWidth || 1;
-        const h = this.container.clientHeight || 1;
-        this.camera.aspect = w / h;
-        this.camera.updateProjectionMatrix();
-
-        const box = new THREE.Box3().setFromObject(this.model);
-        const center = box.getCenter(new THREE.Vector3());
-        const size = box.getSize(new THREE.Vector3());
-
-        // Wrap the model in a pivot group. Moving the model inside the pivot
-        // by -center means the pivot's origin IS the model's bounding-box center.
-        // The animate loop can then safely move the pivot without touching model.position.
-        this.pivot = new THREE.Group();
-        this.model.position.sub(center);
-        this.pivot.add(this.model);
-        this.scene.add(this.pivot);
-        this.scene.updateMatrixWorld(true);
 
         // Fit the camera to the bounding sphere of the model.
         // Account for both vertical and horizontal FOV so wide/tall models
@@ -193,6 +252,11 @@ export class ThreeScene {
         this.controls.minDistance = radius * 1.2;
         this.controls.maxDistance = cameraDistance * 4;
         this.controls.update();
+
+        // Start scanning animation
+        this.modelHeight = size.y;
+        this.scanStartTime = Date.now();
+        this.isScanning = true;
 
         onSuccess();
       },
@@ -228,6 +292,35 @@ export class ThreeScene {
   private animate = () => {
     this.animationFrameId = requestAnimationFrame(this.animate);
     this.controls.update();
+
+    if (this.isScanning) {
+      const elapsed = Date.now() - this.scanStartTime;
+      const progress = Math.min(elapsed / this.scanDuration, 1.0);
+
+      // Rotate exactly one full circle (360 degrees) during the scan,
+      // ending precisely back at the initial 90 degrees starting angle.
+      if (this.pivot) {
+        const startAngle = 90 * (Math.PI / 180);
+        this.pivot.rotation.y = startAngle + progress * (2 * Math.PI);
+      }
+
+      if (progress >= 1.0) {
+        this.isScanning = false;
+        // Move scanline far out of view range when finished
+        this.scanUniforms.forEach((u) => {
+          u.value = -999.0;
+        });
+      } else {
+        // Scan starts from top (+height/2) and sweeps to bottom (-height/2)
+        // Add extra buffer on either side so the line sweeps fully into/out of view
+        const range = this.modelHeight * 1.2;
+        const currentY = (range / 2) - progress * range;
+        this.scanUniforms.forEach((u) => {
+          u.value = currentY;
+        });
+      }
+    }
+
     this.renderer.render(this.scene, this.camera);
   };
 
