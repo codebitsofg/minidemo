@@ -264,18 +264,12 @@ export class ThreeScene {
                     shader.fragmentShader = shader.fragmentShader.replace(
                       '#include <dithering_fragment>',
                       `#include <dithering_fragment>
-                       // Project scan distance through surface normal so the scan line
-                       // follows the actual 3D contours of the model. On vertical surfaces
-                       // the line narrows and hugs the edge; on horizontal surfaces it spreads.
-                       float normalY = abs(vScanWorldNormal.y);
-                       // Clamp so fully-vertical surfaces still get a visible line
-                       float surfaceFactor = max(normalY, 0.08);
-                       // Wavy scan line: offset the center of the scan band with a sine wave
-                       // along the model's horizontal axis (Z world space) so the line has a wave shape
-                       float waveAmp = uScanRange * 0.6;
-                       float waveCenter = uScanY + sin(vScanWorldPosition.z * 9.0) * waveAmp;
-                       float rawDist = abs(vScanWorldPosition.y - waveCenter);
-                       float scanDist = rawDist / surfaceFactor;
+                       // Wave-shaped scan line: the center of the glow band follows a
+                       // sine wave along the horizontal world X axis (left-right in view),
+                       // so the line itself has a sinusoidal shape as it sweeps down.
+                       float waveAmp = uScanRange * 0.7;
+                       float waveCenter = uScanY + sin(vScanWorldPosition.x * 7.0) * waveAmp;
+                       float scanDist = abs(vScanWorldPosition.y - waveCenter);
                        if (scanDist < uScanRange) {
                          float baseDistRatio = scanDist / uScanRange;
                          
@@ -283,16 +277,16 @@ export class ThreeScene {
                          float outerGlow = pow(1.0 - baseDistRatio, 2.5);
                          
                          // Bright, white-hot laser core at the center line
-                         float coreRange = uScanRange * 0.15;
+                         float coreRange = uScanRange * 0.12;
                          float coreGlow = 0.0;
                          if (scanDist < coreRange) {
-                           coreGlow = pow(1.0 - (scanDist / coreRange), 2.5) * 1.5;
+                           coreGlow = pow(1.0 - (scanDist / coreRange), 2.5) * 2.0;
                          }
                          
-                         vec3 finalGlowColor = mix(uScanColor, vec3(1.0), coreGlow * 0.7);
+                         vec3 finalGlowColor = mix(uScanColor, vec3(1.0), coreGlow * 0.8);
                          float totalGlowIntensity = clamp(outerGlow + coreGlow, 0.0, 1.0);
                          
-                         gl_FragColor.rgb = mix(gl_FragColor.rgb, finalGlowColor, totalGlowIntensity * 0.95);
+                         gl_FragColor.rgb = mix(gl_FragColor.rgb, finalGlowColor, totalGlowIntensity * 0.97);
                        }`
                     );
                   };
